@@ -1,6 +1,6 @@
-# PharmaPulse — API
+# Yonki Saha — API
 
-API REST de **PharmaPulse**, plateforme SaaS de gestion de pharmacies : stock, lots, ventes, réceptions, inventaires, commandes en ligne et abonnements, avec un panel **Super Admin** pour gérer toute la plateforme.
+API REST de **Yonki Saha**, plateforme SaaS de gestion de pharmacies : stock, lots, ventes, réceptions, inventaires, commandes en ligne et abonnements, avec un panel **Super Admin** pour gérer toute la plateforme.
 
 > Le front (Vue 3) est dans un dépôt séparé : [`pharmapulse`](https://github.com/Mangassouba/pharmapulse).
 

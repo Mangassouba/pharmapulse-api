@@ -119,7 +119,7 @@ async function main() {
 
   // Notifications (premier lancement uniquement — pas de clé unique pour dédoublonner)
   if (!alreadySeeded) await db.insert(notifications).values([
-    {pharmacyId:ph1.id,title:'✅ Bienvenue sur PharmaPulse',message:'Votre espace est prêt.',type:'SUCCESS'},
+    {pharmacyId:ph1.id,title:'✅ Bienvenue sur Yonki Saha',message:'Votre espace est prêt.',type:'SUCCESS'},
   ]).onConflictDoNothing()
 
   console.log('\n'+'═'.repeat(60))

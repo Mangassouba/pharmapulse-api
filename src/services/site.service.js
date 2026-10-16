@@ -3,7 +3,7 @@ import db from '../config/database.js'
 import { settings } from '../db/schema.js'
 
 // Platform-wide settings (rows of `settings` with pharmacyId = null), managed by the SuperAdmin
-export const DEFAULT_SITE_NAME = 'PharmaPulse'
+export const DEFAULT_SITE_NAME = 'Yonki Saha'
 const KEYS = { name: 'site_name', logo: 'site_logo' }
 
 const whereKey = key => and(eq(settings.key, key), isNull(settings.pharmacyId))
