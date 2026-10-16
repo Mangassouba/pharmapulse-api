@@ -12,6 +12,7 @@ export const orderValidator = [
 ]
 
 export const updateOrderStatusValidator = [
-  body('status').isIn(['PENDING','CONFIRMED','SHIPPED','DELIVERED','CANCELLED'])
+  // COMPLETED is set only by PATCH /:id/validate-pickup (creates the sale, decrements stock)
+  body('status').isIn(['PENDING','READY','CANCELLED'])
     .withMessage('validation.invalid_choice'),
 ]

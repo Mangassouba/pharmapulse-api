@@ -79,7 +79,9 @@
     "already_picked_up": "تم استلام هذا الطلب والمصادقة عليه بالفعل.",
     "was_cancelled": "تم إلغاء هذا الطلب.",
     "only_in_stock": "«{{name}}»: يتوفر {{stock}} فقط في المخزون.",
-    "pickup_validated": "تمت المصادقة على الطلب {{code}} بنجاح."
+    "pickup_validated": "تمت المصادقة على الطلب {{code}} بنجاح.",
+    "not_expired": "لم تنتهِ صلاحية هذا الطلب الإلكتروني بعد: لا يمكن حذفه.",
+    "cannot_delete_completed": "لا يمكن حذف طلب مكتمل."
   },
   "batch": {
     "number_other_product": "رقم الدفعة هذا موجود بالفعل لمنتج آخر",

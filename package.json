@@ -14,6 +14,7 @@
     "db:seed": "node src/db/seed.js",
     "db:create-super-admin": "node src/db/create-super-admin.js",
     "db:backfill-order-sales": "node src/db/backfill-order-sales.js",
+    "db:backfill-instore-stock": "node src/db/backfill-instore-stock.js",
     "db:recalc-batches": "node src/db/recalc-batch-quantities.js",
     "db:fix-pending-receptions": "node src/db/fix-pending-receptions.js"
   },

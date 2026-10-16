@@ -32,7 +32,7 @@ export async function updateStatus(req, res, next) {
 
 export async function remove(req, res, next) {
   try {
-    const cancelled = await orderService.cancelOrder(parseInt(req.params.id), req.user.pharmacyId)
+    const cancelled = await orderService.cancelOrder(parseInt(req.params.id), req.user.pharmacyId, req)
     if (!cancelled) return res.status(404).json({ success: false, message: req.t('order.not_found') })
     return successResponse(res, { message: req.t('order.cancelled') })
   } catch (err) { next(err) }

@@ -102,7 +102,19 @@ export async function updateOrderStatus(id, pharmacyId, userId, status, req) {
   return updated
 }
 
-export async function cancelOrder(id, pharmacyId) {
+export async function cancelOrder(id, pharmacyId, req) {
+  const order = await db.query.orders.findFirst({
+    where: and(eq(orders.id, id), eq(orders.pharmacyId, pharmacyId), isNull(orders.deletedAt)),
+  })
+  if (!order) return null
+  // A completed order already has its sale — deleting it would leave the sale orphaned
+  if (order.status === 'COMPLETED') throw { statusCode: 409, message: req.t('order.cannot_delete_completed') }
+  // An online order still awaiting pickup can only be deleted once its pickup deadline has passed
+  const active  = order.status === 'PENDING' || order.status === 'READY'
+  const expired = order.pickup_expires_at && new Date(order.pickup_expires_at) < new Date()
+  if (order.source === 'ONLINE' && active && !expired)
+    throw { statusCode: 409, message: req.t('order.not_expired') }
+
   const [cancelled] = await db.update(orders)
     .set({ deletedAt: new Date(), status: 'CANCELLED' })
     .where(and(eq(orders.id, id), eq(orders.pharmacyId, pharmacyId)))

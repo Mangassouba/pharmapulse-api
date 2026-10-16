@@ -79,7 +79,9 @@
     "already_picked_up": "This order has already been picked up and validated.",
     "was_cancelled": "This order has been cancelled.",
     "only_in_stock": "\"{{name}}\": only {{stock}} in stock.",
-    "pickup_validated": "Order {{code}} validated successfully."
+    "pickup_validated": "Order {{code}} validated successfully.",
+    "not_expired": "This online order has not expired yet: it cannot be deleted.",
+    "cannot_delete_completed": "A completed order cannot be deleted."
   },
   "batch": {
     "number_other_product": "This batch number already exists for another product",

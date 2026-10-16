@@ -79,7 +79,9 @@
     "already_picked_up": "Cette commande a déjà été récupérée et validée.",
     "was_cancelled": "Cette commande a été annulée.",
     "only_in_stock": "« {{name}} » : seulement {{stock}} en stock.",
-    "pickup_validated": "Commande {{code}} validée avec succès."
+    "pickup_validated": "Commande {{code}} validée avec succès.",
+    "not_expired": "Cette commande en ligne n'a pas encore expiré : elle ne peut pas être supprimée.",
+    "cannot_delete_completed": "Une commande validée ne peut pas être supprimée."
   },
   "batch": {
     "number_other_product": "Ce numéro de lot existe déjà pour un autre produit",

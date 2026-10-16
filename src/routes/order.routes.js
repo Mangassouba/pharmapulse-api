@@ -98,7 +98,7 @@ router.get('/verify/:code', async (req, res, next) => {
 // ── VALIDATE PICKUP — Valide le retrait + décrémente stock ──────────
 /**
  * PATCH /api/orders/:id/validate-pickup
- * Marque la commande COMPLETED, stock décrément si ONLINE
+ * Marque la commande COMPLETED et décrémente le stock (en ligne comme en magasin)
  */
 router.patch('/:id/validate-pickup', authorize('ADMIN','MANAGER','CAISSIER'), async (req, res, next) => {
   try {
@@ -117,39 +117,38 @@ router.patch('/:id/validate-pickup', authorize('ADMIN','MANAGER','CAISSIER'), as
     if (order.pickup_code_used || order.status === 'COMPLETED') return res.status(409).json({ success:false, message: req.t('order.already_picked_up') })
     if (order.status === 'CANCELLED')               return res.status(409).json({ success:false, message: req.t('order.was_cancelled') })
 
-    // Pour commandes ONLINE: vérifier stock
-    if (order.source === 'ONLINE') {
-      const errors = []
-      for (const d of order.details) {
-        if (d.product.stock < d.quantity)
-          errors.push(req.t('order.only_in_stock', { name: d.product.name, stock: d.product.stock }))
-      }
-      if (errors.length) return res.status(422).json({ success: false, message: errors.join(' ') })
+    // In-store orders have no pickup code: refer to them by id
+    const ref = order.pickup_code || `#${order.id}`
+
+    // Vérifier le stock
+    const errors = []
+    for (const d of order.details) {
+      if (d.product.stock < d.quantity)
+        errors.push(req.t('order.only_in_stock', { name: d.product.name, stock: d.product.stock }))
     }
+    if (errors.length) return res.status(422).json({ success: false, message: errors.join(' ') })
 
     const { completed: updated, sale } = await db.transaction(async (tx) => {
-      // Pour commandes ONLINE: décrémenter stock maintenant
-      if (order.source === 'ONLINE') {
-        for (const d of order.details) {
-          const ns = Math.max(0, d.product.stock - d.quantity)
-          await tx.update(products)
-            .set({ stock: ns, status: ns <= 0 ? 'OUT_OF_STOCK' : 'AVAILABLE' })
-            .where(eq(products.id, d.product.id))
-          // Same FEFO batch exit as a counter sale
-          const allocations = await consumeBatches(tx, { pharmacyId, productId: d.product.id, quantity: d.quantity }, req)
-          await tx.insert(stockMovements).values(movementParts(d.quantity, allocations, d.product.stock).map(part => ({
-            productId:     d.product.id,
-            pharmacyId,
-            userId,
-            batchId:       part.batchId,
-            type:          'SALE',
-            quantity:      -part.quantity,
-            previous_stock: part.previous,
-            new_stock:     Math.max(0, part.next),
-            reference_id:  order.id,
-            reason:        `Retrait commande en ligne ${order.pickup_code}`
-          })))
-        }
+      // Décrémenter le stock maintenant
+      for (const d of order.details) {
+        const ns = Math.max(0, d.product.stock - d.quantity)
+        await tx.update(products)
+          .set({ stock: ns, status: ns <= 0 ? 'OUT_OF_STOCK' : 'AVAILABLE' })
+          .where(eq(products.id, d.product.id))
+        // Same FEFO batch exit as a counter sale
+        const allocations = await consumeBatches(tx, { pharmacyId, productId: d.product.id, quantity: d.quantity }, req)
+        await tx.insert(stockMovements).values(movementParts(d.quantity, allocations, d.product.stock).map(part => ({
+          productId:     d.product.id,
+          pharmacyId,
+          userId,
+          batchId:       part.batchId,
+          type:          'SALE',
+          quantity:      -part.quantity,
+          previous_stock: part.previous,
+          new_stock:     Math.max(0, part.next),
+          reference_id:  order.id,
+          reason:        order.source === 'ONLINE' ? `Retrait commande en ligne ${ref}` : `Commande magasin ${ref}`
+        })))
       }
 
       // Marquer COMPLETED
@@ -170,7 +169,7 @@ router.patch('/:id/validate-pickup', authorize('ADMIN','MANAGER','CAISSIER'), as
       // Notification
       await tx.insert(notifications).values({
         pharmacyId,
-        ...notif('order_picked_up', { code: order.pickup_code, customer: order.customer, amount: Number(order.total_amount || 0) }),
+        ...notif('order_picked_up', { code: ref, customer: order.customer, amount: Number(order.total_amount || 0) }),
         type:    'SUCCESS'
       })
 
@@ -181,7 +180,7 @@ router.patch('/:id/validate-pickup', authorize('ADMIN','MANAGER','CAISSIER'), as
 
     res.json({
       success: true,
-      message: req.t('order.pickup_validated', { code: order.pickup_code }),
+      message: req.t('order.pickup_validated', { code: ref }),
       data: { ...updated, validator: validator ?? null, sale: { id: sale.id, invoice_number: sale.invoice_number } },
     })
   } catch (err) { next(err) }
