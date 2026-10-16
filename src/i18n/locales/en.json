@@ -126,6 +126,7 @@
   "validation": {
     "required": "\"{{field}}\" is required.",
     "invalid_email": "\"{{field}}\" is not a valid email address.",
+    "invalid_country": "\"{{field}}\" is not a supported country.",
     "password_min": "The password must be at least 6 characters long.",
     "select": "Please choose \"{{field}}\".",
     "min_zero": "\"{{field}}\" must be a number greater than or equal to 0.",
@@ -264,11 +265,11 @@
     },
     "order_picked_up": {
       "title": "✅ Order {{code}} validated",
-      "message": "Pickup by {{customer}} confirmed — {{amount}} MRU."
+      "message": "Pickup by {{customer}} confirmed — {{amount}} {{currency}}."
     },
     "online_order": {
       "title": "🛒 Online order — {{code}}",
-      "message": "{{customer}} · {{amount}} MRU · Code: {{code}}. To prepare."
+      "message": "{{customer}} · {{amount}} {{currency}} · Code: {{code}}. To prepare."
     },
     "pharmacy_reactivated": {
       "title": "✅ Pharmacy reactivated",

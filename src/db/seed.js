@@ -79,7 +79,7 @@ async function main() {
 
   // ── Pharmacie 1 — Nouakchott (Tevragh Zeina) — ACTIVE 12 mois, garde ven + sam de nuit ──
   const ph1 = await upsert(pharmacy, eq(pharmacy.license_number, 'MR-NKC-2024-001'), {
-    name:'Pharmacie Chifa', address:'Avenue Charles de Gaulle, Tevragh Zeina', city:'Nouakchott', country:'Mauritanie',
+    name:'Pharmacie Chifa', address:'Avenue Charles de Gaulle, Tevragh Zeina', city:'Nouakchott', country:'MR', currency:'MRU',
     email:'contact@pharmaciechifa.mr', phone:'+222 45 25 10 10', latitude:18.1036, longitude:-15.9785,
     license_number:'MR-NKC-2024-001', status:'ACTIVE', is_active:true, max_users:10,
     duty_days:[5,6], duty_start:'20:00', duty_end:'08:00',

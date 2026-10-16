@@ -52,7 +52,7 @@ async function findPublicPharmacies(where) {
 
 const orderPublicWith = {
   details:  { with: { product: { columns: { id: true, name: true, unit_type: true } } } },
-  pharmacy: { columns: { id: true, name: true, phone: true, address: true, city: true, latitude: true, longitude: true } },
+  pharmacy: { columns: { id: true, name: true, phone: true, address: true, city: true, currency: true, latitude: true, longitude: true } },
 }
 
 // ══════════════════════════════════════════════════════════════
@@ -179,19 +179,20 @@ router.get('/products/:id/image', async (req, res, next) => {
 
 router.get('/products/search', async (req, res, next) => {
   try {
-    const { q, pharmacyId, lat, lng } = req.query
+    const { q, pharmacyId, country, lat, lng } = req.query
     if (!q || q.trim().length < 2) return res.json({ success: true, data: [] })
 
     const found = await db.query.products.findMany({
       where: and(
         contains(products.name, q.trim()),
         isNull(products.deletedAt),
-        inArray(products.pharmacyId, db.select({ id: pharmacy.id }).from(pharmacy).where(activePharmacy)),
+        inArray(products.pharmacyId, db.select({ id: pharmacy.id }).from(pharmacy)
+          .where(and(activePharmacy, country ? eq(pharmacy.country, String(country).toUpperCase()) : undefined))),
         pharmacyId ? eq(products.pharmacyId, parseInt(pharmacyId)) : undefined,
       ),
       with: {
         category: { columns: { id: true, name: true } },
-        pharmacy: { columns: { id: true, name: true, city: true, phone: true, latitude: true, longitude: true } },
+        pharmacy: { columns: { id: true, name: true, city: true, country: true, phone: true, currency: true, latitude: true, longitude: true } },
       },
       orderBy: [desc(products.stock), asc(products.name)],
       limit: 60,
@@ -212,7 +213,9 @@ router.get('/products/search', async (req, res, next) => {
       pharmacyId:      p.pharmacyId,
       pharmacyName:    p.pharmacy?.name,
       pharmacyCity:    p.pharmacy?.city,
+      pharmacyCountry: p.pharmacy?.country,
       pharmacyPhone:   p.pharmacy?.phone,
+      currency:        p.pharmacy?.currency,
       distance:        (lat && lng && p.pharmacy?.latitude && p.pharmacy?.longitude)
         ? haversine(uLat, uLng, p.pharmacy.latitude, p.pharmacy.longitude)
         : null,
@@ -293,7 +296,7 @@ router.post('/orders', async (req, res, next) => {
     // Notifier la pharmacie (dans son panel)
     await db.insert(notifications).values({
       pharmacyId: parseInt(pharmacyId),
-      ...notif('online_order', { code: pickup_code, customer: customerName, amount: totalAmount }),
+      ...notif('online_order', { code: pickup_code, customer: customerName, amount: totalAmount, currency: ph.currency }),
       type:    'INFO',
     })
 

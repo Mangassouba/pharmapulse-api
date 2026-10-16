@@ -13,6 +13,7 @@ import { parseImageDataUrl } from '../utils/image.js'
 import { notif } from '../utils/notification.js'
 import { getSiteName, setSiteName, setSiteLogo, removeSiteLogo } from './site.service.js'
 import { subscriptionAmount, DEFAULT_PLAN, CURRENCY, MONTHLY_PRICE, TRIAL_DAYS } from '../utils/subscription.js'
+import { countryFields } from '../config/countries.js'
 
 // Users whose pharmacy was not deleted (a deleted pharmacy's accounts are hidden from the platform)
 const inLivePharmacy = sql`not exists (select 1 from ${pharmacyTable} p where p.id = ${users.pharmacyId} and p."deletedAt" is not null)`
@@ -220,7 +221,7 @@ export async function createPharmacy(data, adminId, req) {
 
     const [pharmacy] = await tx.insert(pharmacyTable).values({
       name: pharmacyName, email: pharmacyEmail, phone: pharmacyPhone,
-      address: pharmacyAddress, city: pharmacyCity, country: pharmacyCountry,
+      address: pharmacyAddress, city: pharmacyCity, ...countryFields(pharmacyCountry),
       license_number: pharmacyLicense || null,
       status: 'ACTIVE', is_active: true,
     }).returning()
@@ -292,7 +293,7 @@ export async function updatePharmacy(id, data, adminId, req) {
       phone:          data.phone          ?? undefined,
       address:        data.address        ?? undefined,
       city:           data.city           ?? undefined,
-      country:        data.country        ?? undefined,
+      ...(data.country ? countryFields(data.country) : {}),
       license_number: data.license_number ?? undefined,
       max_users:      data.max_users      ?? undefined,
     })

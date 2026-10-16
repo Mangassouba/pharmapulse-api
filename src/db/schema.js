@@ -77,7 +77,8 @@ export const pharmacy = pgTable('pharmacy', {
   phone:            text('phone'),
   email:            text('email'),
   city:             text('city'),
-  country:          text('country'),
+  country:          text('country').notNull().default('MR'), // ISO 3166-1, see src/config/countries.js
+  currency:         text('currency').notNull().default('MRU'), // ISO 4217, derived from country
   latitude:         doublePrecision('latitude'),
   longitude:        doublePrecision('longitude'),
   license_number:   text('license_number'),

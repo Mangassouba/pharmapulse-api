@@ -110,7 +110,7 @@ router.patch('/:id/validate-pickup', authorize('ADMIN','MANAGER','CAISSIER'), as
 
     const order = await db.query.orders.findFirst({
       where: and(eq(orders.id, orderId), eq(orders.pharmacyId, pharmacyId), isNull(orders.deletedAt)),
-      with: { details: { with: { product: true } } }
+      with: { details: { with: { product: true } }, pharmacy: { columns: { currency: true } } }
     })
 
     if (!order)                                     return res.status(404).json({ success:false, message: req.t('order.not_found') })
@@ -169,7 +169,7 @@ router.patch('/:id/validate-pickup', authorize('ADMIN','MANAGER','CAISSIER'), as
       // Notification
       await tx.insert(notifications).values({
         pharmacyId,
-        ...notif('order_picked_up', { code: ref, customer: order.customer, amount: Number(order.total_amount || 0) }),
+        ...notif('order_picked_up', { code: ref, customer: order.customer, amount: Number(order.total_amount || 0), currency: order.pharmacy.currency }),
         type:    'SUCCESS'
       })
 

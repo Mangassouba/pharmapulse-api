@@ -64,6 +64,20 @@
       "when": 1791496189346,
       "tag": "0008_notification_i18n",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1792147474243,
+      "tag": "0009_pharmacy_currency",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1792184530698,
+      "tag": "0010_pharmacy_currency_resync",
+      "breakpoints": true
     }
   ]
 }

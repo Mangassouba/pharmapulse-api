@@ -1,10 +1,11 @@
 import { body } from 'express-validator'
+import { COUNTRY_CODES } from '../config/countries.js'
 
 export const registerValidator = [
   body('pharmacyName').trim().notEmpty().withMessage('validation.required').isLength({ max: 100 }),
   body('pharmacyEmail').optional().isEmail().withMessage('validation.invalid_email'),
   body('pharmacyCity').optional().trim().isLength({ max: 100 }),
-  body('pharmacyCountry').optional().trim().isLength({ max: 100 }),
+  body('pharmacyCountry').optional({ checkFalsy: true }).trim().toUpperCase().isIn(COUNTRY_CODES).withMessage('validation.invalid_country'),
   body('name').trim().notEmpty().withMessage('validation.required').isLength({ min: 2, max: 100 }),
   body('email').isEmail().withMessage('validation.invalid_email').normalizeEmail(),
   body('password').isLength({ min: 6 }).withMessage('validation.password_min'),

@@ -1,7 +1,7 @@
 import { i18next, intlLocale } from '../i18n/index.js'
 
 // Params are stored raw and formatted for each reader: *_date → date, amount → number,
-// empty reason → "not specified", city → " · city" suffix.
+// empty reason → "not specified", city → " · city" suffix, currency → MRU when missing.
 function formatParams(params = {}, lng, t) {
   const locale = intlLocale(lng)
   const out = { ...params }
@@ -10,6 +10,7 @@ function formatParams(params = {}, lng, t) {
     if (k === 'amount' && v != null) out[k] = Number(v).toLocaleString(locale)
   }
   if ('reason' in params) out.reason = params.reason || t('notif.no_reason')
+  if ('amount' in params) out.currency = params.currency || 'MRU' // rows created before multi-currency
   out.city_suffix = params.city ? ` · ${params.city}` : ''
   return out
 }

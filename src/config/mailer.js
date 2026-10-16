@@ -58,7 +58,7 @@ export async function newRegistrationEmail({ pharmacy, admin, link }) {
   const siteHtml = escapeHtml(site)
   const rows = [
     ['Pharmacie', pharmacy.name],
-    ['Ville', [pharmacy.city, pharmacy.country].filter(Boolean).join(', ')],
+    ['Ville', [pharmacy.city, pharmacy.country && new Intl.DisplayNames('fr', { type: 'region' }).of(pharmacy.country)].filter(Boolean).join(', ')],
     ['Licence', pharmacy.license_number],
     ['Téléphone', pharmacy.phone],
     ['Administrateur', `${admin.name} <${admin.email}>`],

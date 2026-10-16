@@ -10,6 +10,7 @@ import { accountExistsForPharmacyName } from '../db/helpers.js'
 import { notif } from '../utils/notification.js'
 import { notifySuperAdmins } from './superNotification.service.js'
 import { TRIAL_DAYS, DEFAULT_PLAN, CURRENCY } from '../utils/subscription.js'
+import { countryFields } from '../config/countries.js'
 
 const FRONTEND_URL = (process.env.FRONTEND_URL || 'http://localhost:5173').replace(/\/$/, '')
 
@@ -20,7 +21,7 @@ const meQuery = {
   },
   with: {
     pharmacy: {
-      columns: { id: true, name: true, email: true, phone: true, address: true, city: true, country: true, is_active: true, duty_days: true, duty_start: true, duty_end: true, latitude: true, longitude: true, logo_updated_at: true },
+      columns: { id: true, name: true, email: true, phone: true, address: true, city: true, country: true, currency: true, is_active: true, duty_days: true, duty_start: true, duty_end: true, latitude: true, longitude: true, logo_updated_at: true },
     },
   },
 }
@@ -54,7 +55,7 @@ export async function registerPharmacyAndAdmin(data, req) {
       phone: pharmacyPhone,
       address: pharmacyAddress,
       city: pharmacyCity,
-      country: pharmacyCountry,
+      ...countryFields(pharmacyCountry),
       license_number: pharmacyLicense || null,
     }).returning()
 
@@ -115,7 +116,8 @@ export async function registerPharmacyAndAdmin(data, req) {
   const token        = signToken({ id: result.user.id, pharmacyId: result.pharmacy.id, role: 'ADMIN', email })
   const refreshToken = signRefreshToken({ id: result.user.id })
 
-  return { user: safeUser, pharmacy: result.pharmacy, subscription: result.subscription, token, refreshToken }
+  // user.pharmacy as in login: the front reads the pharmacy (currency…) from the user
+  return { user: { ...safeUser, pharmacy: result.pharmacy }, pharmacy: result.pharmacy, subscription: result.subscription, token, refreshToken }
 }
 
 export async function loginUser(email, password, req) {

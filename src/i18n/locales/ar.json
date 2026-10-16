@@ -126,6 +126,7 @@
   "validation": {
     "required": "«{{field}}» مطلوب.",
     "invalid_email": "«{{field}}» ليس بريدًا إلكترونيًا صالحًا.",
+    "invalid_country": "«{{field}}» ليس بلدًا مدعومًا.",
     "password_min": "يجب أن تحتوي كلمة المرور على 6 أحرف على الأقل.",
     "select": "يرجى اختيار «{{field}}».",
     "min_zero": "يجب أن يكون «{{field}}» رقمًا أكبر من أو يساوي 0.",
@@ -264,11 +265,11 @@
     },
     "order_picked_up": {
       "title": "✅ تمت المصادقة على الطلب {{code}}",
-      "message": "تم تأكيد استلام {{customer}} — {{amount}} MRU."
+      "message": "تم تأكيد استلام {{customer}} — {{amount}} {{currency}}."
     },
     "online_order": {
       "title": "🛒 طلب عبر الإنترنت — {{code}}",
-      "message": "{{customer}} · {{amount}} MRU · الرمز: {{code}}. للتحضير."
+      "message": "{{customer}} · {{amount}} {{currency}} · الرمز: {{code}}. للتحضير."
     },
     "pharmacy_reactivated": {
       "title": "✅ تمت إعادة تفعيل الصيدلية",
