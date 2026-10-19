@@ -169,3 +169,16 @@ export async function getLogs(req, res, next) {
     return paginatedResponse(res, { message: req.t('pagination.success'), data: logs, total, page, pageSize })
   } catch (err) { next(err) }
 }
+
+export async function getPharmacyLogs(req, res, next) {
+  try {
+    const { logs, total, page, pageSize } = await svc.getPharmacyLogs(req.query)
+    return paginatedResponse(res, { message: req.t('pagination.success'), data: logs, total, page, pageSize })
+  } catch (err) { next(err) }
+}
+
+export async function getPharmacyLogFilters(req, res, next) {
+  try {
+    return successResponse(res, { data: await svc.getPharmacyLogFilters() })
+  } catch (err) { next(err) }
+}

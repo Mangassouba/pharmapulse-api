@@ -1,5 +1,5 @@
 import bcrypt from 'bcryptjs'
-import { eq, ne, and, or, isNull, isNotNull, gte, lte, inArray, desc, count, countDistinct, sum, sql } from 'drizzle-orm'
+import { eq, ne, and, or, isNull, isNotNull, gte, lte, lt, inArray, desc, count, countDistinct, sum, sql } from 'drizzle-orm'
 import db from '../config/database.js'
 import {
   superAdmins, superAdminLogs, pharmacy as pharmacyTable, users, products, sales, receptions,
@@ -11,6 +11,7 @@ import { sendMail, passwordResetEmail } from '../config/mailer.js'
 import { getPaginationParams } from '../utils/response.js'
 import { parseImageDataUrl } from '../utils/image.js'
 import { notif } from '../utils/notification.js'
+import { stripSecrets } from '../utils/audit.js'
 import { getSiteName, setSiteName, setSiteLogo, removeSiteLogo } from './site.service.js'
 import { subscriptionAmount, DEFAULT_PLAN, CURRENCY, MONTHLY_PRICE, TRIAL_DAYS } from '../utils/subscription.js'
 import { countryFields } from '../config/countries.js'
@@ -514,6 +515,48 @@ export async function getSuperAdminLogs(query) {
     db.select({ total: count() }).from(superAdminLogs),
   ])
   return { logs, total, page, pageSize }
+}
+
+/**
+ * Activity of the pharmacies (auditLogs), newest first.
+ * Filters: pharmacyId, action, from / to (YYYY-MM-DD, both days included).
+ */
+export async function getPharmacyLogs(query) {
+  const { page, pageSize, skip, take } = getPaginationParams(query)
+  const day = s => (/^\d{4}-\d{2}-\d{2}$/.test(s || '') ? new Date(`${s}T00:00:00`) : null)
+  const from = day(query.from)
+  const to   = day(query.to)
+  const where = and(
+    parseInt(query.pharmacyId) ? eq(auditLogs.pharmacyId, parseInt(query.pharmacyId)) : undefined,
+    query.action ? eq(auditLogs.action, query.action) : undefined,
+    from ? gte(auditLogs.createdAt, from) : undefined,
+    to   ? lt(auditLogs.createdAt, new Date(to.getTime() + 86400000)) : undefined,
+  )
+  const [rows, [{ total }]] = await Promise.all([
+    db.query.auditLogs.findMany({
+      where, offset: skip, limit: take,
+      orderBy: [desc(auditLogs.createdAt), desc(auditLogs.id)],
+      columns: { user_agent: false },
+      with: {
+        pharmacy: { columns: { id: true, name: true } },
+        user:     { columns: { id: true, name: true, email: true, role: true } },
+      },
+    }),
+    db.select({ total: count() }).from(auditLogs).where(where),
+  ])
+  // Rows logged before secrets were stripped at write time
+  const logs = rows.map(l => ({ ...l, old_values: stripSecrets(l.old_values), new_values: stripSecrets(l.new_values) }))
+  return { logs, total, page, pageSize }
+}
+
+/** Options for the pharmacy activity filters: actions present in the log, and every pharmacy (deleted ones included) */
+export async function getPharmacyLogFilters() {
+  const [actions, pharmacies] = await Promise.all([
+    db.selectDistinct({ action: auditLogs.action }).from(auditLogs).orderBy(auditLogs.action),
+    db.select({ id: pharmacyTable.id, name: pharmacyTable.name, deletedAt: pharmacyTable.deletedAt })
+      .from(pharmacyTable).orderBy(pharmacyTable.name),
+  ])
+  return { actions: actions.map(a => a.action), pharmacies }
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────

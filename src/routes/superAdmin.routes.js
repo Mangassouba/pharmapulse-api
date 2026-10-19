@@ -24,6 +24,13 @@ router.get('/stats', ctrl.platformStats)
  */
 router.get('/logs', ctrl.getLogs)
 
+/**
+ * GET /api/super/pharmacy-logs          — pharmacies' activity (?pharmacyId, action, from, to, page, pageSize)
+ * GET /api/super/pharmacy-logs/filters  — actions and pharmacies for the filters
+ */
+router.get('/pharmacy-logs/filters', ctrl.getPharmacyLogFilters)
+router.get('/pharmacy-logs',         ctrl.getPharmacyLogs)
+
 // ── Notifications ─────────────────────────────────────────────────────────────
 
 /**
