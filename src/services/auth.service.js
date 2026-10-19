@@ -57,6 +57,9 @@ export async function registerPharmacyAndAdmin(data, req) {
       city: pharmacyCity,
       ...countryFields(pharmacyCountry),
       license_number: pharmacyLicense || null,
+      // Usable right away during the free trial (the table defaults are PENDING / inactive)
+      status: 'ACTIVE',
+      is_active: true,
     }).returning()
 
     const [user] = await tx.insert(users).values({

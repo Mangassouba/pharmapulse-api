@@ -62,7 +62,9 @@ export async function requireActivePharmacy(req, res, next) {
     }
 
     const sub = pharmacy.subscription
-    if (sub && sub.status !== 'ACTIVE' && sub.status !== 'TRIAL' && new Date(sub.end_date) < new Date()) {
+    // The end date decides, whatever the status: a TRIAL/ACTIVE past its end is expired too
+    // (the hourly job also flags it EXPIRED, but access must not wait for it)
+    if (sub && new Date(sub.end_date) < new Date()) {
       return errorResponse(res, {
         message: req.t('auth.subscription_expired'),
         statusCode: 402,

@@ -1,4 +1,4 @@
-import { eq, and, gt, lte, isNull } from 'drizzle-orm'
+import { eq, and, gt, lte, isNull, inArray } from 'drizzle-orm'
 import db from '../config/database.js'
 import { subscriptions, users, auditLogs, notifications } from '../db/schema.js'
 import { sendMail, trialExpiringEmail } from '../config/mailer.js'
@@ -91,12 +91,25 @@ export async function runTrialReminders() {
   return sent
 }
 
+/**
+ * Flag TRIAL/ACTIVE subscriptions past their end date as EXPIRED, so statuses and the
+ * SuperAdmin views stay truthful (access itself is already cut by requireActivePharmacy).
+ */
+export async function expireSubscriptions() {
+  const expired = await db.update(subscriptions)
+    .set({ status: 'EXPIRED' })
+    .where(and(inArray(subscriptions.status, ['TRIAL', 'ACTIVE']), lte(subscriptions.end_date, new Date())))
+    .returning({ id: subscriptions.id })
+  if (expired.length) logger.info(`Abonnements expirés : ${expired.length}`)
+  return expired.length
+}
+
 let running = false
 
 async function tick() {
   if (running) return
   running = true
-  try { await runTrialReminders() }
+  try { await expireSubscriptions(); await runTrialReminders() }
   catch (err) { logger.error(`Rappels de fin d'essai: ${err.message}`) }
   finally { running = false }
 }

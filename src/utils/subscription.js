@@ -1,4 +1,4 @@
-export const TRIAL_DAYS    = 30
+export const TRIAL_DAYS    = 15
 export const DEFAULT_PLAN  = 'STARTER'
 export const CURRENCY      = 'MRU'
 export const MONTHLY_PRICE = 1500
