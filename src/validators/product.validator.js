@@ -18,6 +18,14 @@ export const productValidator = [
   body('unit_quantity').optional({ values: 'null' }).isFloat({ min: 0 }).withMessage('validation.min_zero'),
   body('is_divisible').optional().isBoolean(),
   body('prescription_req').optional().isBoolean(),
+  // Packagings (box → blister → tablet); the rules between levels are checked by productUnit.service
+  body('units').optional().isArray({ min: 1, max: 6 }).withMessage('validation.invalid'),
+  body('units.*.unit').isIn(UNIT_TYPES).withMessage('validation.invalid_choice'),
+  body('units.*.base_quantity').isInt({ min: 1 }).withMessage('validation.above_zero'),
+  body('units.*.is_main').optional().isBoolean(),
+  body('units.*.sellable').optional().isBoolean(),
+  body('units.*.sale_price').customSanitizer(v => (v === '' ? null : v)),
+  body('units.*.sale_price').optional({ values: 'null' }).isFloat({ min: 0 }).withMessage('validation.min_zero'),
 ]
 
 // Rows already read from the spreadsheet by the frontend; each row is checked by the import service

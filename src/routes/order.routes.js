@@ -120,10 +120,10 @@ router.patch('/:id/validate-pickup', authorize('ADMIN','MANAGER','CAISSIER'), as
     // In-store orders have no pickup code: refer to them by id
     const ref = order.pickup_code || `#${order.id}`
 
-    // Vérifier le stock
+    // Vérifier le stock (base_quantity : quantité de la ligne en unités de base, ex. comprimés)
     const errors = []
     for (const d of order.details) {
-      if (d.product.stock < d.quantity)
+      if (d.product.stock < d.base_quantity)
         errors.push(req.t('order.only_in_stock', { name: d.product.name, stock: d.product.stock }))
     }
     if (errors.length) return res.status(422).json({ success: false, message: errors.join(' ') })
@@ -131,13 +131,13 @@ router.patch('/:id/validate-pickup', authorize('ADMIN','MANAGER','CAISSIER'), as
     const { completed: updated, sale } = await db.transaction(async (tx) => {
       // Décrémenter le stock maintenant
       for (const d of order.details) {
-        const ns = Math.max(0, d.product.stock - d.quantity)
+        const ns = Math.max(0, d.product.stock - d.base_quantity)
         await tx.update(products)
           .set({ stock: ns, status: ns <= 0 ? 'OUT_OF_STOCK' : 'AVAILABLE' })
           .where(eq(products.id, d.product.id))
         // Same FEFO batch exit as a counter sale
-        const allocations = await consumeBatches(tx, { pharmacyId, productId: d.product.id, quantity: d.quantity }, req)
-        await tx.insert(stockMovements).values(movementParts(d.quantity, allocations, d.product.stock).map(part => ({
+        const allocations = await consumeBatches(tx, { pharmacyId, productId: d.product.id, quantity: d.base_quantity }, req)
+        await tx.insert(stockMovements).values(movementParts(d.base_quantity, allocations, d.product.stock).map(part => ({
           productId:     d.product.id,
           pharmacyId,
           userId,

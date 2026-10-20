@@ -6,9 +6,11 @@ import { getPaginationParams } from '../utils/response.js'
 import { createAuditLog } from '../utils/audit.js'
 import { parseImageDataUrl } from '../utils/image.js'
 import { UNIT_TYPES } from '../validators/product.validator.js'
-import { singleUnit, syncMainUnit } from './productUnit.service.js'
+import { singleUnit, syncMainUnit, normalizeUnits, saveUnits } from './productUnit.service.js'
 
 const withCategory = { category: { columns: { id: true, name: true } } }
+// Packagings, largest first (box → blister → tablet)
+const withUnits = { units: { orderBy: (u, { desc }) => [desc(u.base_quantity)] } }
 
 // image_updated_at is only set through the image endpoints
 const ROW_OMIT = ['id', 'createdAt', 'updatedAt', 'image_updated_at']
@@ -23,6 +25,7 @@ export async function getProducts(pharmacyId, query) {
       offset: skip, limit: take,
       with: {
         ...withCategory,
+        ...withUnits,
         user: { columns: { id: true, name: true } },
       },
       orderBy: [asc(products.name)],
@@ -56,6 +59,7 @@ export async function getProductById(id, pharmacyId, req) {
     where: and(eq(products.id, id), eq(products.pharmacyId, pharmacyId), isNull(products.deletedAt)),
     with: {
       category: { columns: { id: true, name: true, description: true } },
+      ...withUnits,
       user:     { columns: { id: true, name: true } },
       batches:  {
         where: (b, { eq, and, isNull }) => and(eq(b.status, 'ACTIVE'), isNull(b.deletedAt)),
@@ -79,9 +83,13 @@ export async function createProduct(pharmacyId, userId, data, req) {
   })
   if (existing) throw { statusCode: 409, message: req.t('product.barcode_taken') }
 
+  // Packagings sent by the form; the main one gives products.unit_type. Without them: a single unit.
+  const units = data.units ? normalizeUnits(data.units, req) : null
+
   const created = await db.transaction(async (tx) => {
     const [created] = await tx.insert(products).values({
       ...toRow(products, data, ROW_OMIT),
+      ...(units && { unit_type: units.find(u => u.is_main).unit }),
       pharmacyId,
       userId,
       sale_price:     parseFloat(data.sale_price),
@@ -90,7 +98,9 @@ export async function createProduct(pharmacyId, userId, data, req) {
       threshold:      parseFloat(data.threshold || 10),
     }).returning({ id: products.id, stock: products.stock, unit_type: products.unit_type })
 
-    await tx.insert(productUnits).values(singleUnit(created.id, created.unit_type))
+    await tx.insert(productUnits).values(units
+      ? units.map(u => ({ ...u, productId: created.id }))
+      : singleUnit(created.id, created.unit_type))
 
     // Create initial stock movement if stock > 0
     if (created.stock > 0) {
@@ -108,7 +118,7 @@ export async function createProduct(pharmacyId, userId, data, req) {
     return created
   })
 
-  const product = await db.query.products.findFirst({ where: eq(products.id, created.id), with: withCategory })
+  const product = await db.query.products.findFirst({ where: eq(products.id, created.id), with: { ...withCategory, ...withUnits } })
 
   await createAuditLog({
     action: 'CREATE', entity: 'products', entity_id: product.id,
@@ -135,19 +145,24 @@ export async function updateProduct(id, pharmacyId, userId, data, req) {
     if (existing) throw { statusCode: 409, message: req.t('product.barcode_taken') }
   }
 
+  const units = data.units ? normalizeUnits(data.units, req) : null
+
   await db.transaction(async (tx) => {
     await tx.update(products)
       .set({
         ...toRow(products, data, ROW_OMIT),
+        ...(units && { unit_type: units.find(u => u.is_main).unit }),
         ...(data.sale_price     !== undefined && { sale_price: parseFloat(data.sale_price) }),
         ...(data.purchase_price !== undefined && { purchase_price: parseFloat(data.purchase_price) }),
         ...(data.threshold      !== undefined && { threshold: parseFloat(data.threshold) }),
       })
       .where(eq(products.id, id))
-    await syncMainUnit(tx, id, data.unit_type)
+    // New packagings (converts the stock if the base unit changes), or the main unit follows unit_type
+    if (units) await saveUnits(tx, product, units, { userId, keepThreshold: data.threshold !== undefined }, req)
+    else await syncMainUnit(tx, id, data.unit_type)
   })
 
-  const updated = await db.query.products.findFirst({ where: eq(products.id, id), with: withCategory })
+  const updated = await db.query.products.findFirst({ where: eq(products.id, id), with: { ...withCategory, ...withUnits } })
 
   await createAuditLog({
     action: 'UPDATE', entity: 'products', entity_id: id,

@@ -6,6 +6,7 @@ import { getPaginationParams } from '../utils/response.js'
 import { createAuditLog } from '../utils/audit.js'
 import { generateInvoiceNumber } from '../utils/invoice.js'
 import { consumeBatches, movementParts } from './batch.service.js'
+import { mainUnitSizes } from './productUnit.service.js'
 
 export async function createSale(pharmacyId, userId, data, req) {
   const { items, customer, customer_phone, customer_email, payment_method, discount = 0, tax = 0 } = data
@@ -17,16 +18,19 @@ export async function createSale(pharmacyId, userId, data, req) {
   })
 
   const productMap = Object.fromEntries(found.map(p => [p.id, p]))
+  // Quantities are entered in the main unit (box); stock is counted in base units (tablets)
+  const sizes   = await mainUnitSizes(db, productIds)
+  const baseQty = items.map(i => i.quantity * (sizes[i.productId] ?? 1))
 
-  for (const item of items) {
+  for (const [i, item] of items.entries()) {
     const product = productMap[item.productId]
     if (!product) throw { statusCode: 404, message: req.t('product.not_found') }
-    if (product.stock < item.quantity) {
+    if (product.stock < baseQty[i]) {
       throw {
         statusCode: 422,
         message: req.t('product.insufficient_stock', {
           name: product.name,
-          available: product.stock,
+          available: Number((product.stock / sizes[item.productId]).toFixed(2)),
           requested: item.quantity,
         }),
       }
@@ -39,9 +43,9 @@ export async function createSale(pharmacyId, userId, data, req) {
   const saleId = await db.transaction(async (tx) => {
     // Take each line out of its batches, earliest expiry first
     const allocations = []
-    for (const item of items) {
+    for (const [i, item] of items.entries()) {
       allocations.push(await consumeBatches(tx, {
-        pharmacyId, productId: item.productId, quantity: item.quantity, preferredBatchId: item.batchId,
+        pharmacyId, productId: item.productId, quantity: baseQty[i], preferredBatchId: item.batchId,
       }, req))
     }
 
@@ -54,7 +58,7 @@ export async function createSale(pharmacyId, userId, data, req) {
         productId: item.productId,
         batchId:   allocations[i][0]?.batchId ?? null, // main batch; the per-batch split is in stockMovements
         quantity:  item.quantity,
-        base_quantity: item.quantity, // une seule unité par produit pour l'instant : 1 unité saisie = 1 unité de base
+        base_quantity: baseQty[i],
         price:     parseFloat(item.price),
         discount:  parseFloat(item.discount || 0),
         total:     lineTotal,
@@ -85,7 +89,7 @@ export async function createSale(pharmacyId, userId, data, req) {
     // Update stock + one movement per batch used (plus one for any untracked remainder)
     for (const [i, item] of items.entries()) {
       const product = productMap[item.productId]
-      const newStock = product.stock - item.quantity
+      const newStock = product.stock - baseQty[i]
 
       await tx.update(products)
         .set({
@@ -94,7 +98,7 @@ export async function createSale(pharmacyId, userId, data, req) {
         })
         .where(eq(products.id, item.productId))
 
-      await tx.insert(stockMovements).values(movementParts(item.quantity, allocations[i], product.stock).map(part => ({
+      await tx.insert(stockMovements).values(movementParts(baseQty[i], allocations[i], product.stock).map(part => ({
         productId:      item.productId,
         pharmacyId,
         userId,

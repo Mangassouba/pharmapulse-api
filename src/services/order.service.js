@@ -4,6 +4,7 @@ import { orders, orderDetails } from '../db/schema.js'
 import { contains } from '../db/helpers.js'
 import { getPaginationParams } from '../utils/response.js'
 import { createAuditLog } from '../utils/audit.js'
+import { mainUnitSizes } from './productUnit.service.js'
 
 const orderWith = {
   user:      { columns: { id: true, name: true } },
@@ -15,13 +16,15 @@ export async function createOrder(pharmacyId, userId, data, req) {
   const { customer, customer_phone, customer_email, delivery_date, items } = data
 
   let totalAmount = 0
+  // Quantities in the main unit (box) → base units (tablets) for the stock exit at pickup
+  const sizes = await mainUnitSizes(db, items.map(i => i.productId))
   const detailsData = items.map(item => {
     const lineTotal = item.quantity * parseFloat(item.price)
     totalAmount += lineTotal
     return {
       productId: item.productId,
       quantity:  item.quantity,
-      base_quantity: item.quantity, // une seule unité par produit pour l'instant : 1 unité saisie = 1 unité de base
+      base_quantity: item.quantity * sizes[item.productId],
       price:     parseFloat(item.price),
       total:     lineTotal,
       unit_type: item.unit_type || null,

@@ -4,6 +4,7 @@ import { products, batches, receptions, receptionDetails, stockMovements } from 
 import { contains } from '../db/helpers.js'
 import { getPaginationParams } from '../utils/response.js'
 import { createAuditLog } from '../utils/audit.js'
+import { mainUnitSizes } from './productUnit.service.js'
 
 export async function createReception(pharmacyId, userId, data, req) {
   const { supplier, invoice_number, items } = data
@@ -11,6 +12,7 @@ export async function createReception(pharmacyId, userId, data, req) {
   const receptionId = await db.transaction(async (tx) => {
     let totalAmount = 0
     const detailsData = []
+    const sizes = await mainUnitSizes(tx, items.map(i => i.productId))
 
     for (const item of items) {
       const product = await tx.query.products.findFirst({
@@ -49,7 +51,7 @@ export async function createReception(pharmacyId, userId, data, req) {
         productId:    item.productId,
         batchId,
         quantity:     item.quantity,
-        base_quantity: item.quantity, // une seule unité par produit pour l'instant : 1 unité saisie = 1 unité de base
+        base_quantity: item.quantity * sizes[item.productId], // received in the main unit (box) → base units
         price:        parseFloat(item.price),
         total:        lineTotal,
         unit_type:    item.unit_type || null,
@@ -122,12 +124,13 @@ export async function completeReception(id, pharmacyId, userId, status, req) {
     }
 
     if (status === 'COMPLETED' || status === 'PARTIAL') {
+      // Stock, batches and movements are counted in base units (base_quantity), not in received boxes
       for (const detail of reception.details) {
         if (detail.batchId) {
           await tx.update(batches)
             .set({
-              quantity:         sql`${batches.quantity} + ${detail.quantity}`,
-              initial_quantity: sql`${batches.initial_quantity} + ${detail.quantity}`,
+              quantity:         sql`${batches.quantity} + ${detail.base_quantity}`,
+              initial_quantity: sql`${batches.initial_quantity} + ${detail.base_quantity}`,
               // A batch emptied by sales becomes usable again once refilled
               status:           sql`case when ${batches.status} = 'DEPLETED' then 'ACTIVE'::"BatchStatus" else ${batches.status} end`,
             })
@@ -135,7 +138,7 @@ export async function completeReception(id, pharmacyId, userId, status, req) {
         }
 
         const product = await tx.query.products.findFirst({ where: eq(products.id, detail.productId) })
-        const newStock = (product?.stock || 0) + detail.quantity
+        const newStock = (product?.stock || 0) + detail.base_quantity
 
         await tx.update(products)
           .set({
@@ -150,7 +153,7 @@ export async function completeReception(id, pharmacyId, userId, status, req) {
           userId,
           batchId:        detail.batchId,
           type:           'ENTRY',
-          quantity:       detail.quantity,
+          quantity:       detail.base_quantity,
           previous_stock: product?.stock || 0,
           new_stock:      newStock,
           reference_id:   id,

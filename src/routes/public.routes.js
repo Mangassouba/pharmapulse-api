@@ -10,6 +10,7 @@ import { contains, withCounts } from '../db/helpers.js'
 import { sendImage } from '../utils/image.js'
 import { getSiteLogo, getSiteName } from '../services/site.service.js'
 import { notif } from '../utils/notification.js'
+import { mainUnitSizes } from '../services/productUnit.service.js'
 
 const router = Router()
 
@@ -249,9 +250,11 @@ router.post('/orders', async (req, res, next) => {
     })
     if (!ph) return res.status(404).json({ success: false, message: req.t('public.pharmacy_unavailable') })
 
-    // Vérifier stock et relever le prix de chaque produit
+    // Vérifier stock et relever le prix de chaque produit. Le client commande dans l'unité principale
+    // (boîte) ; le stock est compté en unités de base (comprimés) : taille = unités de base par boîte.
     const errors = []
     const prices = {}
+    const sizes  = await mainUnitSizes(db, items.map(i => parseInt(i.productId)).filter(Number.isInteger))
     for (const item of items) {
       const prod = await db.query.products.findFirst({
         where: and(eq(products.id, item.productId), eq(products.pharmacyId, parseInt(pharmacyId)), isNull(products.deletedAt)),
@@ -261,7 +264,9 @@ router.post('/orders', async (req, res, next) => {
       if (!Number.isInteger(Number(item.quantity)) || Number(item.quantity) <= 0) {
         errors.push(req.t('validation.above_zero', { field: req.t('fields.quantity') })); continue
       }
-      if (prod.stock < Number(item.quantity)) errors.push(req.t('order.only_in_stock', { name: prod.name, stock: prod.stock }))
+      if (prod.stock < Number(item.quantity) * sizes[prod.id]) {
+        errors.push(req.t('order.only_in_stock', { name: prod.name, stock: Math.floor(prod.stock / sizes[prod.id]) }))
+      }
       prices[prod.id] = Number(prod.sale_price)
     }
     if (errors.length) return res.status(422).json({ success: false, message: errors.join(' ') })
@@ -270,8 +275,7 @@ router.post('/orders', async (req, res, next) => {
     const lines = items.map(i => {
       const quantity = Number(i.quantity)
       const price    = prices[i.productId]
-      // une seule unité par produit pour l'instant : 1 unité commandée = 1 unité de base
-      return { productId: i.productId, quantity, base_quantity: quantity, price, total: quantity * price }
+      return { productId: i.productId, quantity, base_quantity: quantity * sizes[i.productId], price, total: quantity * price }
     })
 
     // ── Générer et sauvegarder le code de retrait ──

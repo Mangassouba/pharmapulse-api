@@ -41,7 +41,13 @@
     "import_line": "Ligne {{n}} : {{message}}",
     "import_unknown_category": "la catégorie « {{name}} » n'existe pas. Créez-la d'abord ou corrigez son nom.",
     "import_duplicate_barcode": "le code-barres « {{barcode}} » apparaît plusieurs fois dans le fichier.",
-    "import_deleted_barcode": "le code-barres « {{barcode}} » appartient à un produit supprimé."
+    "import_deleted_barcode": "le code-barres « {{barcode}} » appartient à un produit supprimé.",
+    "units_one_main": "Choisissez une seule unité principale (celle du prix de vente).",
+    "units_duplicate": "Une même unité ne peut apparaître qu'une fois dans le conditionnement.",
+    "units_base": "La plus petite unité du conditionnement doit valoir 1 : c'est l'unité de base du stock.",
+    "units_chain": "Chaque niveau doit contenir un nombre entier (supérieur à 1) du niveau suivant.",
+    "units_no_common": "Gardez au moins une unité de l'ancien conditionnement : le stock existant doit pouvoir être converti.",
+    "units_stock_not_whole": "Impossible : le stock actuel ne fait pas un nombre entier de la nouvelle unité de base."
   },
   "category": {
     "created": "Catégorie créée",
@@ -219,7 +225,10 @@
     "status": "Statut",
     "months": "Durée",
     "reason": "Motif",
-    "reference": "Référence"
+    "reference": "Référence",
+    "units": "Conditionnement",
+    "unit": "Unité",
+    "base_quantity": "Quantité contenue"
   },
   "public": {
     "logo_not_found": "Logo introuvable.",
