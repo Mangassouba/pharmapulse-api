@@ -1,5 +1,6 @@
 import { eq, and, isNull, gte, lte, desc, count } from 'drizzle-orm'
 import db from '../config/database.js'
+import { unitsForDisplay } from './productUnit.service.js'
 import { products, inventories, stockMovements } from '../db/schema.js'
 import { getPaginationParams } from '../utils/response.js'
 import { createAuditLog } from '../utils/audit.js'
@@ -79,7 +80,7 @@ export async function getInventories(pharmacyId, query) {
     db.query.inventories.findMany({
       where, offset: skip, limit: take,
       with: {
-        product: { columns: { id: true, name: true, unit_type: true } },
+        product: { columns: { id: true, name: true, unit_type: true }, with: unitsForDisplay },
         user:    { columns: { id: true, name: true } },
       },
       orderBy: [desc(inventories.inventory_date)],

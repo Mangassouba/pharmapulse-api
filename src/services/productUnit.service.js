@@ -3,6 +3,9 @@ import {
   productUnits, products, batches, orders, orderDetails, receptions, receptionDetails, stockMovements,
 } from '../db/schema.js'
 
+/** To embed in a product read by a list (batches, movements…): enough for the front to show "2 Box + 7 Tablet" */
+export const unitsForDisplay = { units: { columns: { unit: true, base_quantity: true, is_main: true, sellable: true } } }
+
 /** Unit of a product without packagings: both base and main unit (1 box = 1 base unit) */
 export const singleUnit = (productId, unit) => ({
   productId, unit, base_quantity: 1, is_base: true, is_main: true, sellable: true, position: 0,

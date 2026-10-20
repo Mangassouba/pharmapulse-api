@@ -1,5 +1,6 @@
 import { eq, and, isNull, gt, gte, lte, asc } from 'drizzle-orm'
 import db from '../config/database.js'
+import { unitsForDisplay } from './productUnit.service.js'
 import { batches, products } from '../db/schema.js'
 import { getSalesStats } from './sale.service.js'
 import { getProductStats } from './product.service.js'
@@ -20,7 +21,7 @@ export async function getDashboardData(pharmacyId) {
         lte(batches.expiration_date, new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)),
         gte(batches.expiration_date, new Date()),
       ),
-      with: { product: { columns: { id: true, name: true } } },
+      with: { product: { columns: { id: true, name: true, unit_type: true }, with: unitsForDisplay } },
       orderBy: [asc(batches.expiration_date)],
       limit: 10,
     }),
@@ -28,7 +29,8 @@ export async function getDashboardData(pharmacyId) {
     // Products needing alerts
     db.query.products.findMany({
       where: and(eq(products.pharmacyId, pharmacyId), isNull(products.deletedAt), eq(products.stock, 0)),
-      columns: { id: true, name: true, stock: true, threshold: true, status: true },
+      columns: { id: true, name: true, stock: true, threshold: true, status: true, unit_type: true },
+      with: unitsForDisplay,
       limit: 20,
     }),
   ])
@@ -36,8 +38,8 @@ export async function getDashboardData(pharmacyId) {
   // Low stock (not out of stock)
   const lowStockProducts = await db.query.products.findMany({
     where: and(eq(products.pharmacyId, pharmacyId), isNull(products.deletedAt), gt(products.stock, 0)),
-    columns: { id: true, name: true, stock: true, threshold: true },
-    with: { category: { columns: { name: true } } },
+    columns: { id: true, name: true, stock: true, threshold: true, unit_type: true },
+    with: { category: { columns: { name: true } }, ...unitsForDisplay },
   })
   const lowStock = lowStockProducts.filter(p => p.stock < p.threshold)
 

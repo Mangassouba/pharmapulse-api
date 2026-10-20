@@ -1,5 +1,6 @@
 import { eq, and, gte, lte, inArray, desc, count, sum } from 'drizzle-orm'
 import db from '../config/database.js'
+import { unitsForDisplay } from './productUnit.service.js'
 import { stockMovements, products } from '../db/schema.js'
 import { contains } from '../db/helpers.js'
 import { getPaginationParams } from '../utils/response.js'
@@ -23,7 +24,7 @@ export async function getMovements(pharmacyId, query) {
     db.query.stockMovements.findMany({
       where, offset: skip, limit: take,
       with: {
-        product: { columns: { id: true, name: true, unit_type: true } },
+        product: { columns: { id: true, name: true, unit_type: true }, with: unitsForDisplay },
         user:    { columns: { id: true, name: true } },
         batch:   { columns: { id: true, number: true } },
       },
@@ -54,7 +55,7 @@ export async function getMovementStats(pharmacyId) {
       orderBy: [desc(stockMovements.movement_date)],
       limit: 10,
       with: {
-        product: { columns: { id: true, name: true } },
+        product: { columns: { id: true, name: true, unit_type: true }, with: unitsForDisplay },
         user:    { columns: { id: true, name: true } },
       },
     }),

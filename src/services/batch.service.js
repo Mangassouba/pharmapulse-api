@@ -1,5 +1,6 @@
 import { eq, and, isNull, gte, lte, lt, gt, asc, count, sql } from 'drizzle-orm'
 import db from '../config/database.js'
+import { unitsForDisplay } from './productUnit.service.js'
 import { batches } from '../db/schema.js'
 import { toRow } from '../db/helpers.js'
 import { getPaginationParams } from '../utils/response.js'
@@ -22,7 +23,7 @@ export async function getBatches(pharmacyId, query) {
   const [rows, [{ total }]] = await Promise.all([
     db.query.batches.findMany({
       where, offset: skip, limit: take,
-      with: { product: { columns: { id: true, name: true, unit_type: true } } },
+      with: { product: { columns: { id: true, name: true, unit_type: true }, with: unitsForDisplay } },
       orderBy: [asc(batches.expiration_date)],
     }),
     db.select({ total: count() }).from(batches).where(where),
@@ -34,7 +35,7 @@ export async function getBatches(pharmacyId, query) {
 export async function getBatchById(id, pharmacyId, req) {
   const batch = await db.query.batches.findFirst({
     where: and(eq(batches.id, id), eq(batches.pharmacyId, pharmacyId), isNull(batches.deletedAt)),
-    with: { product: { columns: { id: true, name: true } } },
+    with: { product: { columns: { id: true, name: true, unit_type: true }, with: unitsForDisplay } },
   })
   if (!batch) throw { statusCode: 404, message: req.t('batch.not_found') }
   return batch
@@ -55,7 +56,7 @@ export async function createBatch(pharmacyId, userId, data, req) {
 
   const batch = await db.query.batches.findFirst({
     where: eq(batches.id, created.id),
-    with: { product: { columns: { id: true, name: true } } },
+    with: { product: { columns: { id: true, name: true, unit_type: true }, with: unitsForDisplay } },
   })
 
   await createAuditLog({
