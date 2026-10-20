@@ -35,6 +35,8 @@
     "not_found": "Produit introuvable",
     "barcode_taken": "Ce code-barres est déjà utilisé",
     "insufficient_stock": "Stock insuffisant pour le produit {{name}} (disponible: {{available}}, demandé: {{requested}})",
+    "unit_not_available": "Cette unité n'est pas proposée à la vente pour {{name}}.",
+    "whole_units_only": "{{name}} : la quantité doit être un nombre entier (pour une demi-plaquette, vendez plutôt des comprimés).",
     "list_success": "Produits récupérés avec succès",
     "import_success": "Import terminé : {{created}} produit(s) créé(s), {{updated}} mis à jour.",
     "import_invalid": "Le fichier contient {{count}} erreur(s). Aucun produit n'a été importé : corrigez le fichier puis réessayez.",

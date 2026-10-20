@@ -1,4 +1,5 @@
 import { body } from 'express-validator'
+import { UNIT_TYPES } from './product.validator.js'
 
 export const receptionValidator = [
   body('supplier').trim().notEmpty().withMessage('validation.required').isLength({ max: 150 }),
@@ -18,6 +19,8 @@ export const receptionValidator = [
     return true
   }),
   body('items.*.unit_type').optional(),
+  // Unit received (box, carton, blister…); must be one of the product's packagings — main unit by default
+  body('items.*.unit').optional({ values: 'falsy' }).isIn(UNIT_TYPES).withMessage('validation.invalid_choice'),
 ]
 
 export const completeReceptionValidator = [

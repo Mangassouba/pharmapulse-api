@@ -4,7 +4,7 @@ import { products, batches, receptions, receptionDetails, stockMovements } from 
 import { contains } from '../db/helpers.js'
 import { getPaginationParams } from '../utils/response.js'
 import { createAuditLog } from '../utils/audit.js'
-import { mainUnitSizes } from './productUnit.service.js'
+import { unitsByProduct, lineUnit } from './productUnit.service.js'
 
 export async function createReception(pharmacyId, userId, data, req) {
   const { supplier, invoice_number, items } = data
@@ -12,13 +12,15 @@ export async function createReception(pharmacyId, userId, data, req) {
   const receptionId = await db.transaction(async (tx) => {
     let totalAmount = 0
     const detailsData = []
-    const sizes = await mainUnitSizes(tx, items.map(i => i.productId))
+    const unitsMap = await unitsByProduct(tx, items.map(i => i.productId))
 
     for (const item of items) {
       const product = await tx.query.products.findFirst({
         where: and(eq(products.id, item.productId), eq(products.pharmacyId, pharmacyId), isNull(products.deletedAt)),
       })
       if (!product) throw { statusCode: 404, message: req.t('product.not_found') }
+      // Received in any unit of the product (`unit`; main unit by default); the purchase price is per that unit
+      const unit = lineUnit(unitsMap[product.id], item.unit, product, {}, req)
 
       const lineTotal = item.quantity * parseFloat(item.price)
       totalAmount += lineTotal
@@ -51,10 +53,10 @@ export async function createReception(pharmacyId, userId, data, req) {
         productId:    item.productId,
         batchId,
         quantity:     item.quantity,
-        base_quantity: item.quantity * sizes[item.productId], // received in the main unit (box) → base units
+        base_quantity: item.quantity * unit.base_quantity, // what enters stock and batch on validation
         price:        parseFloat(item.price),
         total:        lineTotal,
-        unit_type:    item.unit_type || null,
+        unit_type:    unit.unit,
         unit_quantity: item.unit_quantity || null,
       })
     }

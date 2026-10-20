@@ -6,7 +6,7 @@ import { getPaginationParams } from '../utils/response.js'
 import { createAuditLog } from '../utils/audit.js'
 import { generateInvoiceNumber } from '../utils/invoice.js'
 import { consumeBatches, movementParts } from './batch.service.js'
-import { mainUnitSizes } from './productUnit.service.js'
+import { unitsByProduct, lineUnit } from './productUnit.service.js'
 
 export async function createSale(pharmacyId, userId, data, req) {
   const { items, customer, customer_phone, customer_email, payment_method, discount = 0, tax = 0 } = data
@@ -18,20 +18,38 @@ export async function createSale(pharmacyId, userId, data, req) {
   })
 
   const productMap = Object.fromEntries(found.map(p => [p.id, p]))
-  // Quantities are entered in the main unit (box); stock is counted in base units (tablets)
-  const sizes   = await mainUnitSizes(db, productIds)
-  const baseQty = items.map(i => i.quantity * (sizes[i.productId] ?? 1))
 
-  for (const [i, item] of items.entries()) {
+  // Each line is sold in a unit of the product (`unit`: box, blister, tablet…; main unit by default).
+  // Stock is counted in base units (tablets): baseQty = quantity × base units in that unit.
+  const unitsMap = await unitsByProduct(db, productIds)
+  const units    = []
+  const baseQty  = []
+  const needed   = {}
+  for (const item of items) {
     const product = productMap[item.productId]
     if (!product) throw { statusCode: 404, message: req.t('product.not_found') }
-    if (product.stock < baseQty[i]) {
+    const unit = lineUnit(unitsMap[product.id], item.unit, product, { sellableOnly: true }, req)
+    const base = item.quantity * unit.base_quantity
+    // A product with packagings is sold in whole units: half a blister means selling 5 tablets instead
+    if (unitsMap[product.id].length > 1 && !Number.isInteger(Number(item.quantity))) {
+      throw { statusCode: 422, message: req.t('product.whole_units_only', { name: product.name }) }
+    }
+    units.push(unit)
+    baseQty.push(base)
+    needed[product.id] = (needed[product.id] || 0) + base
+  }
+
+  // A product can be on several lines (a box + a few blisters): check the total, shown in main units
+  for (const [id, base] of Object.entries(needed)) {
+    const product = productMap[id]
+    if (product.stock < base) {
+      const size = lineUnit(unitsMap[id], null, product, {}, req).base_quantity
       throw {
         statusCode: 422,
         message: req.t('product.insufficient_stock', {
           name: product.name,
-          available: Number((product.stock / sizes[item.productId]).toFixed(2)),
-          requested: item.quantity,
+          available: Number((product.stock / size).toFixed(2)),
+          requested: Number((base / size).toFixed(2)),
         }),
       }
     }
@@ -62,7 +80,7 @@ export async function createSale(pharmacyId, userId, data, req) {
         price:     parseFloat(item.price),
         discount:  parseFloat(item.discount || 0),
         total:     lineTotal,
-        unit_type: item.unit_type || null,
+        unit_type: units[i].unit,
         unit_name: item.unit_name || null,
         unit_quantity: item.unit_quantity || null,
       }
@@ -86,19 +104,21 @@ export async function createSale(pharmacyId, userId, data, req) {
 
     await tx.insert(saleDetails).values(detailsData.map(d => ({ ...d, saleId: newSale.id })))
 
-    // Update stock + one movement per batch used (plus one for any untracked remainder)
+    // Update stock + one movement per batch used (plus one for any untracked remainder).
+    // Running stock per product, since a product can be on several lines.
+    const stockNow = Object.fromEntries(found.map(p => [p.id, p.stock]))
     for (const [i, item] of items.entries()) {
-      const product = productMap[item.productId]
-      const newStock = product.stock - baseQty[i]
+      const previous = stockNow[item.productId]
+      const newStock = stockNow[item.productId] = previous - baseQty[i]
 
       await tx.update(products)
         .set({
           stock: newStock,
-          status: newStock === 0 ? 'OUT_OF_STOCK' : 'AVAILABLE',
+          status: newStock <= 0 ? 'OUT_OF_STOCK' : 'AVAILABLE',
         })
         .where(eq(products.id, item.productId))
 
-      await tx.insert(stockMovements).values(movementParts(baseQty[i], allocations[i], product.stock).map(part => ({
+      await tx.insert(stockMovements).values(movementParts(baseQty[i], allocations[i], previous).map(part => ({
         productId:      item.productId,
         pharmacyId,
         userId,
@@ -109,7 +129,7 @@ export async function createSale(pharmacyId, userId, data, req) {
         new_stock:      part.next,
         reference_id:   newSale.id,
         reason:         `Vente ${invoiceNumber}`,
-        unit_type:      item.unit_type || null,
+        unit_type:      units[i].unit,
       })))
     }
 

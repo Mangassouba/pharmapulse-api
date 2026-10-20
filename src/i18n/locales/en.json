@@ -35,6 +35,8 @@
     "not_found": "Product not found",
     "barcode_taken": "This barcode is already in use",
     "insufficient_stock": "Insufficient stock for {{name}} (available: {{available}}, requested: {{requested}})",
+    "unit_not_available": "This unit is not offered for {{name}}.",
+    "whole_units_only": "{{name}}: the quantity must be a whole number (for half a blister, sell tablets instead).",
     "list_success": "Products retrieved successfully",
     "import_success": "Import complete: {{created}} product(s) created, {{updated}} updated.",
     "import_invalid": "The file has {{count}} error(s). No product was imported: fix the file and try again.",

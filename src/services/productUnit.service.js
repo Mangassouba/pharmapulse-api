@@ -43,6 +43,28 @@ export function normalizeUnits(input, req) {
   return units.map((u, i) => ({ ...u, is_base: i === units.length - 1, position: i }))
 }
 
+/** Packagings of each product ({ [productId]: [{ unit, base_quantity, is_main, sellable, sale_price }] }) */
+export async function unitsByProduct(tx, productIds) {
+  const ids = [...new Set(productIds.map(Number))]
+  if (!ids.length) return {}
+  const rows = await tx.select().from(productUnits).where(inArray(productUnits.productId, ids))
+  return Object.fromEntries(ids.map(id => [id, rows.filter(r => r.productId === id)]))
+}
+
+/**
+ * Unit of a sale or reception line: the one asked (`unit`, e.g. 'BLISTER'), else the main unit.
+ * sellableOnly: a sale may only use the units marked as sold. Throws a 422 when the product lacks it.
+ * A product never configured has no rows: its main unit is products.unit_type, worth 1 base unit.
+ */
+export function lineUnit(units, unit, product, { sellableOnly = false } = {}, req) {
+  const all   = units?.length ? units : [{ unit: product.unit_type, base_quantity: 1, is_main: true, sellable: true }]
+  const found = unit ? all.find(u => u.unit === unit) : all.find(u => u.is_main)
+  if (!found || (sellableOnly && !found.sellable)) {
+    throw { statusCode: 422, message: req.t('product.unit_not_available', { name: product.name }) }
+  }
+  return found
+}
+
 /** Base units in one main unit of each product ({ [productId]: 20 }); 1 when not configured */
 export async function mainUnitSizes(tx, productIds) {
   const ids = [...new Set(productIds.map(Number))]
