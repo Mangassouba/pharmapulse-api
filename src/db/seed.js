@@ -4,8 +4,9 @@ import { eq, and } from 'drizzle-orm'
 import db, { pool } from '../config/database.js'
 import {
   superAdmins, category, pharmacy, users, subscriptions, subscriptionPayments,
-  products, sales, saleDetails, stockMovements, notifications,
+  products, productUnits, sales, saleDetails, stockMovements, notifications,
 } from './schema.js'
+import { singleUnit } from '../services/productUnit.service.js'
 
 // Real mailbox: registration notifications and password-reset links are sent here
 const SUPER_ADMIN_EMAIL = 'hamallahmanga@gmail.com'
@@ -57,6 +58,8 @@ async function seedProducts(ph, userId, cats, stocks) {
       sale_price:p.sale, purchase_price:p.buy, stock, threshold:20,
       status: stock===0 ? 'OUT_OF_STOCK' : 'AVAILABLE', unit_type:'BOX',
     }))
+    // Une seule unité (boîte) ; déjà présente si le produit existait
+    await db.insert(productUnits).values(singleUnit(rows.at(-1).id, 'BOX')).onConflictDoNothing()
   }
   return rows
 }
@@ -104,7 +107,7 @@ async function main() {
   for (let i=0;i<(avail.length ? 8 : 0);i++) {
     const items=avail.slice(i%avail.length,(i%avail.length)+1)
     let total=0
-    const details=items.map(p=>{const qty=rand(1,3),price=Number(p.sale_price),t=qty*price;total+=t;return{productId:p.id,quantity:qty,price,total:t,discount:0}})
+    const details=items.map(p=>{const qty=rand(1,3),price=Number(p.sale_price),t=qty*price;total+=t;return{productId:p.id,quantity:qty,base_quantity:qty,price,total:t,discount:0}})
     const [sale]=await db.insert(sales).values({pharmacyId:ph1.id,userId:u1a.id,invoice_number:inv('VTE'),customer:pick(['Client comptoir','M. Ould Salem','Mme Mint Ahmed','M. Ba']),payment_method:pick(['CASH','MOBILE_MONEY']),total_amount:total,discount:0,tax:0,sale_date:daysAgo(rand(0,20))}).returning()
     await db.insert(saleDetails).values(details.map(d=>({...d,saleId:sale.id})))
     for(const d of details){

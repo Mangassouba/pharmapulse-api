@@ -270,7 +270,8 @@ router.post('/orders', async (req, res, next) => {
     const lines = items.map(i => {
       const quantity = Number(i.quantity)
       const price    = prices[i.productId]
-      return { productId: i.productId, quantity, price, total: quantity * price }
+      // une seule unité par produit pour l'instant : 1 unité commandée = 1 unité de base
+      return { productId: i.productId, quantity, base_quantity: quantity, price, total: quantity * price }
     })
 
     // ── Générer et sauvegarder le code de retrait ──

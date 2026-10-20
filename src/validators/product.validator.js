@@ -1,6 +1,6 @@
 import { body, query } from 'express-validator'
 
-export const UNIT_TYPES = ['PIECE','BOX','BOTTLE','PACKET','TUBE','JAR','VIAL','AMPOULE',
+export const UNIT_TYPES = ['PIECE','BOX','CARTON','BLISTER','BOTTLE','PACKET','SACHET','TUBE','JAR','VIAL','AMPOULE',
   'CAPSULE','TABLET','ML','LITER','MG','G','KG','SPRAY','DROP','PATCH','INHALER','SUPPOSITORY','OTHER']
 
 export const productValidator = [

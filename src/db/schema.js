@@ -1,8 +1,8 @@
 import {
-  pgTable, pgEnum, serial, integer, text, boolean, doublePrecision,
+  pgTable, pgEnum, serial, integer, text, boolean, doublePrecision, check,
   numeric, timestamp, date, jsonb, index, uniqueIndex, foreignKey, primaryKey,
 } from 'drizzle-orm/pg-core'
-import { relations } from 'drizzle-orm'
+import { relations, sql } from 'drizzle-orm'
 
 // ==================== HELPERS ====================
 
@@ -33,7 +33,7 @@ export const orderStatus        = pgEnum('OrderStatus', ['PENDING', 'READY', 'CO
 export const orderSource        = pgEnum('OrderSource', ['IN_STORE', 'ONLINE'])
 export const receptionStatus    = pgEnum('ReceptionStatus', ['PENDING', 'PARTIAL', 'COMPLETED', 'CANCELLED'])
 export const unitType           = pgEnum('UnitType', [
-  'PIECE', 'BOX', 'BOTTLE', 'PACKET', 'TUBE', 'JAR', 'VIAL', 'AMPOULE', 'CAPSULE', 'TABLET',
+  'PIECE', 'BOX', 'CARTON', 'BLISTER', 'BOTTLE', 'PACKET', 'SACHET', 'TUBE', 'JAR', 'VIAL', 'AMPOULE', 'CAPSULE', 'TABLET',
   'ML', 'LITER', 'MG', 'G', 'KG', 'SPRAY', 'DROP', 'PATCH', 'INHALER', 'SUPPOSITORY', 'OTHER',
 ])
 
@@ -240,6 +240,32 @@ export const productImages = pgTable('product_images', {
   fk('product_images', t.productId, products.id, 'cascade'),
 ])
 
+// Conditionnements d'un produit (boîte → plaquette → comprimé). Le stock du produit, de ses lots et de ses
+// mouvements est compté dans l'unité de base (is_base, base_quantity = 1) ; chaque unité dit combien
+// d'unités de base elle contient (boîte = 20, plaquette = 10, comprimé = 1).
+// L'unité principale (is_main) est products.unit_type et son prix products.sale_price : sale_price n'y sert pas.
+// Sur une autre unité, sale_price vide = prix calculé depuis celui de l'unité principale.
+export const productUnits = pgTable('productUnits', {
+  id:            serial('id').primaryKey(),
+  unit:          unitType('unit').notNull(),
+  base_quantity: integer('base_quantity').notNull(),
+  is_base:       boolean('is_base').notNull().default(false),
+  is_main:       boolean('is_main').notNull().default(false),
+  sellable:      boolean('sellable').notNull().default(true),
+  sale_price:    money('sale_price'),
+  position:      integer('position').notNull().default(0),
+  createdAt:     createdAt(),
+  updatedAt:     updatedAt(),
+  productId:     integer('productId').notNull(),
+}, (t) => [
+  uniqueIndex('productUnits_productId_unit_key').on(t.productId, t.unit),
+  // Au plus une unité de base et une unité principale par produit
+  uniqueIndex('productUnits_productId_base_key').on(t.productId).where(sql`"is_base"`),
+  uniqueIndex('productUnits_productId_main_key').on(t.productId).where(sql`"is_main"`),
+  check('productUnits_base_quantity_check', sql`"base_quantity" > 0 AND (NOT "is_base" OR "base_quantity" = 1)`),
+  fk('productUnits', t.productId, products.id, 'cascade'),
+])
+
 export const batches = pgTable('batches', {
   id:                 serial('id').primaryKey(),
   number:             text('number').notNull(),
@@ -293,6 +319,7 @@ export const sales = pgTable('sales', {
 export const saleDetails = pgTable('saleDetails', {
   id:            serial('id').primaryKey(),
   quantity:      doublePrecision('quantity').notNull(),
+  base_quantity: doublePrecision('base_quantity').notNull(), // quantity convertie en unités de base du produit (productUnits)
   price:         money('price').notNull(),
   discount:      money('discount').default('0'),
   total:         money('total'),
@@ -353,6 +380,7 @@ export const orders = pgTable('orders', {
 export const orderDetails = pgTable('orderDetails', {
   id:        serial('id').primaryKey(),
   quantity:  doublePrecision('quantity').notNull(),
+  base_quantity: doublePrecision('base_quantity').notNull(), // quantity convertie en unités de base du produit (productUnits)
   price:     money('price').notNull(),
   total:     money('total'),
   unit_type: unitType('unit_type'),
@@ -389,6 +417,7 @@ export const receptions = pgTable('receptions', {
 export const receptionDetails = pgTable('receptionDetails', {
   id:            serial('id').primaryKey(),
   quantity:      doublePrecision('quantity').notNull(),
+  base_quantity: doublePrecision('base_quantity').notNull(), // quantity convertie en unités de base du produit (productUnits)
   price:         money('price').notNull(),
   total:         money('total'),
   unit_type:     unitType('unit_type'),
@@ -611,6 +640,11 @@ export const productsRelations = relations(products, ({ one, many }) => ({
   saleDetails:      many(saleDetails),
   stockMovements:   many(stockMovements),
   unitConversions:  many(unitConversions),
+  units:            many(productUnits),
+}))
+
+export const productUnitsRelations = relations(productUnits, ({ one }) => ({
+  product: one(products, { fields: [productUnits.productId], references: [products.id] }),
 }))
 
 export const batchesRelations = relations(batches, ({ one, many }) => ({

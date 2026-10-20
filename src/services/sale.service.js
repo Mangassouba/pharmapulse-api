@@ -54,6 +54,7 @@ export async function createSale(pharmacyId, userId, data, req) {
         productId: item.productId,
         batchId:   allocations[i][0]?.batchId ?? null, // main batch; the per-batch split is in stockMovements
         quantity:  item.quantity,
+        base_quantity: item.quantity, // une seule unité par produit pour l'instant : 1 unité saisie = 1 unité de base
         price:     parseFloat(item.price),
         discount:  parseFloat(item.discount || 0),
         total:     lineTotal,
@@ -156,6 +157,7 @@ export async function createSaleFromOrder(tx, order, { userId, payment_method = 
       saleId:    sale.id,
       productId: d.productId,
       quantity:  d.quantity,
+      base_quantity: d.base_quantity,
       price:     d.price,
       discount:  0,
       total:     d.total ?? d.quantity * d.price,

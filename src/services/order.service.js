@@ -21,6 +21,7 @@ export async function createOrder(pharmacyId, userId, data, req) {
     return {
       productId: item.productId,
       quantity:  item.quantity,
+      base_quantity: item.quantity, // une seule unité par produit pour l'instant : 1 unité saisie = 1 unité de base
       price:     parseFloat(item.price),
       total:     lineTotal,
       unit_type: item.unit_type || null,

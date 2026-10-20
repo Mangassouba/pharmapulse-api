@@ -1,11 +1,12 @@
 import { eq, ne, and, isNull, gt, lt, asc, desc, count, sum, inArray } from 'drizzle-orm'
 import db from '../config/database.js'
-import { products, productImages, batches, stockMovements, category } from '../db/schema.js'
+import { products, productImages, productUnits, batches, stockMovements, category } from '../db/schema.js'
 import { contains, toRow, withCounts } from '../db/helpers.js'
 import { getPaginationParams } from '../utils/response.js'
 import { createAuditLog } from '../utils/audit.js'
 import { parseImageDataUrl } from '../utils/image.js'
 import { UNIT_TYPES } from '../validators/product.validator.js'
+import { singleUnit, syncMainUnit } from './productUnit.service.js'
 
 const withCategory = { category: { columns: { id: true, name: true } } }
 
@@ -78,29 +79,34 @@ export async function createProduct(pharmacyId, userId, data, req) {
   })
   if (existing) throw { statusCode: 409, message: req.t('product.barcode_taken') }
 
-  const [created] = await db.insert(products).values({
-    ...toRow(products, data, ROW_OMIT),
-    pharmacyId,
-    userId,
-    sale_price:     parseFloat(data.sale_price),
-    purchase_price: parseFloat(data.purchase_price),
-    stock:          parseFloat(data.stock || 0),
-    threshold:      parseFloat(data.threshold || 10),
-  }).returning({ id: products.id, stock: products.stock })
-
-  // Create initial stock movement if stock > 0
-  if (created.stock > 0) {
-    await db.insert(stockMovements).values({
-      productId:    created.id,
+  const created = await db.transaction(async (tx) => {
+    const [created] = await tx.insert(products).values({
+      ...toRow(products, data, ROW_OMIT),
       pharmacyId,
       userId,
-      type:         'ENTRY',
-      quantity:     created.stock,
-      previous_stock: 0,
-      new_stock:    created.stock,
-      reason:       'Stock initial',
-    })
-  }
+      sale_price:     parseFloat(data.sale_price),
+      purchase_price: parseFloat(data.purchase_price),
+      stock:          parseFloat(data.stock || 0),
+      threshold:      parseFloat(data.threshold || 10),
+    }).returning({ id: products.id, stock: products.stock, unit_type: products.unit_type })
+
+    await tx.insert(productUnits).values(singleUnit(created.id, created.unit_type))
+
+    // Create initial stock movement if stock > 0
+    if (created.stock > 0) {
+      await tx.insert(stockMovements).values({
+        productId:    created.id,
+        pharmacyId,
+        userId,
+        type:         'ENTRY',
+        quantity:     created.stock,
+        previous_stock: 0,
+        new_stock:    created.stock,
+        reason:       'Stock initial',
+      })
+    }
+    return created
+  })
 
   const product = await db.query.products.findFirst({ where: eq(products.id, created.id), with: withCategory })
 
@@ -129,14 +135,17 @@ export async function updateProduct(id, pharmacyId, userId, data, req) {
     if (existing) throw { statusCode: 409, message: req.t('product.barcode_taken') }
   }
 
-  await db.update(products)
-    .set({
-      ...toRow(products, data, ROW_OMIT),
-      ...(data.sale_price     !== undefined && { sale_price: parseFloat(data.sale_price) }),
-      ...(data.purchase_price !== undefined && { purchase_price: parseFloat(data.purchase_price) }),
-      ...(data.threshold      !== undefined && { threshold: parseFloat(data.threshold) }),
-    })
-    .where(eq(products.id, id))
+  await db.transaction(async (tx) => {
+    await tx.update(products)
+      .set({
+        ...toRow(products, data, ROW_OMIT),
+        ...(data.sale_price     !== undefined && { sale_price: parseFloat(data.sale_price) }),
+        ...(data.purchase_price !== undefined && { purchase_price: parseFloat(data.purchase_price) }),
+        ...(data.threshold      !== undefined && { threshold: parseFloat(data.threshold) }),
+      })
+      .where(eq(products.id, id))
+    await syncMainUnit(tx, id, data.unit_type)
+  })
 
   const updated = await db.query.products.findFirst({ where: eq(products.id, id), with: withCategory })
 
@@ -333,7 +342,9 @@ export async function importProducts(pharmacyId, userId, rows, req) {
         userId,
         stock:     d.stock ?? 0,
         threshold: d.threshold ?? 10,
-      }))).returning({ id: products.id, stock: products.stock })
+      }))).returning({ id: products.id, stock: products.stock, unit_type: products.unit_type })
+
+      await tx.insert(productUnits).values(created.map(p => singleUnit(p.id, p.unit_type)))
 
       const movements = created.filter(p => p.stock > 0).map(p => ({
         productId:      p.id,
@@ -350,7 +361,9 @@ export async function importProducts(pharmacyId, userId, rows, req) {
 
     // Empty optional cells keep the current value (toRow skips undefined); stock is never changed here
     for (const { stock, ...d } of toUpdate) {
-      await tx.update(products).set(toRow(products, d, ROW_OMIT)).where(eq(products.id, byBarcode.get(d.barcode).id))
+      const id = byBarcode.get(d.barcode).id
+      await tx.update(products).set(toRow(products, d, ROW_OMIT)).where(eq(products.id, id))
+      await syncMainUnit(tx, id, d.unit_type)
     }
   })
 
