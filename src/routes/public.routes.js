@@ -249,22 +249,35 @@ router.post('/orders', async (req, res, next) => {
     })
     if (!ph) return res.status(404).json({ success: false, message: req.t('public.pharmacy_unavailable') })
 
-    // Vérifier stock
+    // Vérifier stock et relever le prix de chaque produit
     const errors = []
+    const prices = {}
     for (const item of items) {
       const prod = await db.query.products.findFirst({
         where: and(eq(products.id, item.productId), eq(products.pharmacyId, parseInt(pharmacyId)), isNull(products.deletedAt)),
       })
       if (!prod)               { errors.push(req.t('public.product_missing', { id: item.productId })); continue }
-      if (prod.stock < item.quantity) errors.push(req.t('order.only_in_stock', { name: prod.name, stock: prod.stock }))
+      // Quantité entière > 0 : une quantité négative donnerait un total négatif et remettrait du stock au retrait
+      if (!Number.isInteger(Number(item.quantity)) || Number(item.quantity) <= 0) {
+        errors.push(req.t('validation.above_zero', { field: req.t('fields.quantity') })); continue
+      }
+      if (prod.stock < Number(item.quantity)) errors.push(req.t('order.only_in_stock', { name: prod.name, stock: prod.stock }))
+      prices[prod.id] = Number(prod.sale_price)
     }
     if (errors.length) return res.status(422).json({ success: false, message: errors.join(' ') })
+
+    // Prix de la pharmacie, jamais celui envoyé par le navigateur (modifiable par le client)
+    const lines = items.map(i => {
+      const quantity = Number(i.quantity)
+      const price    = prices[i.productId]
+      return { productId: i.productId, quantity, price, total: quantity * price }
+    })
 
     // ── Générer et sauvegarder le code de retrait ──
     const pickup_code        = await makePickupCode()
     const pickup_expires_at  = new Date(Date.now() + 48 * 3600 * 1000)   // 48h
 
-    const totalAmount = items.reduce((s, i) => s + i.quantity * parseFloat(i.price), 0)
+    const totalAmount = lines.reduce((s, l) => s + l.total, 0)
 
     const orderId = await db.transaction(async (tx) => {
       const [created] = await tx.insert(orders).values({
@@ -280,13 +293,7 @@ router.post('/orders', async (req, res, next) => {
         pickup_expires_at,
       }).returning({ id: orders.id })
 
-      await tx.insert(orderDetails).values(items.map(i => ({
-        orderId:   created.id,
-        productId: i.productId,
-        quantity:  i.quantity,
-        price:     parseFloat(i.price),
-        total:     i.quantity * parseFloat(i.price),
-      })))
+      await tx.insert(orderDetails).values(lines.map(l => ({ ...l, orderId: created.id })))
 
       return created.id
     })
