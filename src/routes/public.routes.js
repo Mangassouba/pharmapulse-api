@@ -10,7 +10,7 @@ import { contains, withCounts } from '../db/helpers.js'
 import { sendImage } from '../utils/image.js'
 import { getSiteLogo, getSiteName } from '../services/site.service.js'
 import { notif } from '../utils/notification.js'
-import { mainUnitSizes } from '../services/productUnit.service.js'
+import { unitsByProduct, lineUnit, unitSalePrice, unitsForDisplay } from '../services/productUnit.service.js'
 
 const router = Router()
 
@@ -156,7 +156,7 @@ router.get('/pharmacies/:id/products', async (req, res, next) => {
     const [rows, [{ total }]] = await Promise.all([
       db.query.products.findMany({
         where,
-        with: { category: { columns: { id: true, name: true } } },
+        with: { category: { columns: { id: true, name: true } }, units: unitsForDisplay.units },
         orderBy: [orderBy], offset: skip, limit: take,
       }),
       db.select({ total: count() }).from(products).where(where),
@@ -194,6 +194,7 @@ router.get('/products/search', async (req, res, next) => {
       with: {
         category: { columns: { id: true, name: true } },
         pharmacy: { columns: { id: true, name: true, city: true, country: true, phone: true, currency: true, latitude: true, longitude: true } },
+        units:    unitsForDisplay.units,
       },
       orderBy: [desc(products.stock), asc(products.name)],
       limit: 60,
@@ -208,6 +209,7 @@ router.get('/products/search', async (req, res, next) => {
       stock:           p.stock,
       unit_type:       p.unit_type,
       unit_quantity:   p.unit_quantity,
+      units:           p.units,
       prescription_req: p.prescription_req,
       image_updated_at: p.image_updated_at,
       category:        p.category,
@@ -250,11 +252,13 @@ router.post('/orders', async (req, res, next) => {
     })
     if (!ph) return res.status(404).json({ success: false, message: req.t('public.pharmacy_unavailable') })
 
-    // Vérifier stock et relever le prix de chaque produit. Le client commande dans l'unité principale
-    // (boîte) ; le stock est compté en unités de base (comprimés) : taille = unités de base par boîte.
-    const errors = []
-    const prices = {}
-    const sizes  = await mainUnitSizes(db, items.map(i => parseInt(i.productId)).filter(Number.isInteger))
+    // Vérifier chaque ligne. Elle est commandée dans une unité vendue du produit (`unit` : boîte, plaquette… ;
+    // principale par défaut) ; le stock est compté en unités de base (comprimés) et vérifié par produit.
+    const errors   = []
+    const lines    = []
+    const needed   = {}
+    const prods    = {}
+    const unitsMap = await unitsByProduct(db, items.map(i => parseInt(i.productId)).filter(Number.isInteger))
     for (const item of items) {
       const prod = await db.query.products.findFirst({
         where: and(eq(products.id, item.productId), eq(products.pharmacyId, parseInt(pharmacyId)), isNull(products.deletedAt)),
@@ -264,19 +268,27 @@ router.post('/orders', async (req, res, next) => {
       if (!Number.isInteger(Number(item.quantity)) || Number(item.quantity) <= 0) {
         errors.push(req.t('validation.above_zero', { field: req.t('fields.quantity') })); continue
       }
-      if (prod.stock < Number(item.quantity) * sizes[prod.id]) {
-        errors.push(req.t('order.only_in_stock', { name: prod.name, stock: Math.floor(prod.stock / sizes[prod.id]) }))
+      let unit
+      try { unit = lineUnit(unitsMap[prod.id], item.unit, prod, { sellableOnly: true }, req) }
+      catch (e) { errors.push(e.message); continue }
+
+      const quantity = Number(item.quantity)
+      // Prix de la pharmacie pour cette unité, jamais celui envoyé par le navigateur (modifiable par le client)
+      const price    = unitSalePrice(prod, unit, unitsMap[prod.id], ph.currency)
+      const base     = quantity * unit.base_quantity
+      lines.push({ productId: prod.id, quantity, base_quantity: base, unit_type: unit.unit, price, total: quantity * price })
+      prods[prod.id]  = prod
+      needed[prod.id] = (needed[prod.id] || 0) + base
+    }
+    // Une boîte et des plaquettes du même produit : le total doit tenir dans le stock (affiché en unité principale)
+    for (const [id, base] of Object.entries(needed)) {
+      const prod = prods[id]
+      if (prod.stock < base) {
+        const size = lineUnit(unitsMap[id], null, prod, {}, req).base_quantity
+        errors.push(req.t('order.only_in_stock', { name: prod.name, stock: Number((prod.stock / size).toFixed(2)) }))
       }
-      prices[prod.id] = Number(prod.sale_price)
     }
     if (errors.length) return res.status(422).json({ success: false, message: errors.join(' ') })
-
-    // Prix de la pharmacie, jamais celui envoyé par le navigateur (modifiable par le client)
-    const lines = items.map(i => {
-      const quantity = Number(i.quantity)
-      const price    = prices[i.productId]
-      return { productId: i.productId, quantity, base_quantity: quantity * sizes[i.productId], price, total: quantity * price }
-    })
 
     // ── Générer et sauvegarder le code de retrait ──
     const pickup_code        = await makePickupCode()

@@ -1,10 +1,12 @@
 import { and, eq, inArray, gt } from 'drizzle-orm'
+import { COUNTRIES } from '../config/countries.js'
 import {
   productUnits, products, batches, orders, orderDetails, receptions, receptionDetails, stockMovements,
 } from '../db/schema.js'
 
-/** To embed in a product read by a list (batches, movements…): enough for the front to show "2 Box + 7 Tablet" */
-export const unitsForDisplay = { units: { columns: { unit: true, base_quantity: true, is_main: true, sellable: true } } }
+/** To embed in a product read by a list (batches, movements, public pages…): enough for the front
+ *  to show "2 Box + 7 Tablet" and the price of each unit sold */
+export const unitsForDisplay = { units: { columns: { unit: true, base_quantity: true, is_main: true, sellable: true, sale_price: true } } }
 
 /** Unit of a product without packagings: both base and main unit (1 box = 1 base unit) */
 export const singleUnit = (productId, unit) => ({
@@ -66,6 +68,20 @@ export function lineUnit(units, unit, product, { sellableOnly = false } = {}, re
     throw { statusCode: 422, message: req.t('product.unit_not_available', { name: product.name }) }
   }
   return found
+}
+
+const DECIMALS = Object.fromEntries(Object.values(COUNTRIES).map(c => [c.currency, c.decimals]))
+
+/**
+ * Price of one unit: products.sale_price for the main unit, the unit's own price if set, else pro rata of the
+ * main unit rounded to the currency (box 25, 2 blisters → 12.5). Same rule as unitPrice() on the front.
+ */
+export function unitSalePrice(product, unit, units, currency) {
+  if (unit.is_main) return Number(product.sale_price)
+  if (unit.sale_price != null) return Number(unit.sale_price)
+  const main = units.find(u => u.is_main)
+  const f    = 10 ** (DECIMALS[currency] ?? 2)
+  return Math.round(Number(product.sale_price) * unit.base_quantity / main.base_quantity * f) / f
 }
 
 /** Base units in one main unit of each product ({ [productId]: 20 }); 1 when not configured */

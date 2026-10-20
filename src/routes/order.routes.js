@@ -120,24 +120,31 @@ router.patch('/:id/validate-pickup', authorize('ADMIN','MANAGER','CAISSIER'), as
     // In-store orders have no pickup code: refer to them by id
     const ref = order.pickup_code || `#${order.id}`
 
-    // Vérifier le stock (base_quantity : quantité de la ligne en unités de base, ex. comprimés)
+    // Vérifier le stock (base_quantity : quantité de la ligne en unités de base, ex. comprimés).
+    // Un produit peut être sur plusieurs lignes (une boîte + des plaquettes) : on compare son total.
+    const needed = {}
+    for (const d of order.details) needed[d.product.id] = (needed[d.product.id] || 0) + d.base_quantity
     const errors = []
     for (const d of order.details) {
-      if (d.product.stock < d.base_quantity)
+      if (needed[d.product.id] === undefined) continue
+      if (d.product.stock < needed[d.product.id])
         errors.push(req.t('order.only_in_stock', { name: d.product.name, stock: d.product.stock }))
+      delete needed[d.product.id]
     }
     if (errors.length) return res.status(422).json({ success: false, message: errors.join(' ') })
 
     const { completed: updated, sale } = await db.transaction(async (tx) => {
-      // Décrémenter le stock maintenant
+      // Décrémenter le stock maintenant, en suivant le stock courant de chaque produit d'une ligne à l'autre
+      const stockNow = {}
       for (const d of order.details) {
-        const ns = Math.max(0, d.product.stock - d.base_quantity)
+        const previous = stockNow[d.product.id] ?? d.product.stock
+        const ns = stockNow[d.product.id] = Math.max(0, previous - d.base_quantity)
         await tx.update(products)
           .set({ stock: ns, status: ns <= 0 ? 'OUT_OF_STOCK' : 'AVAILABLE' })
           .where(eq(products.id, d.product.id))
         // Same FEFO batch exit as a counter sale
         const allocations = await consumeBatches(tx, { pharmacyId, productId: d.product.id, quantity: d.base_quantity }, req)
-        await tx.insert(stockMovements).values(movementParts(d.base_quantity, allocations, d.product.stock).map(part => ({
+        await tx.insert(stockMovements).values(movementParts(d.base_quantity, allocations, previous).map(part => ({
           productId:     d.product.id,
           pharmacyId,
           userId,
