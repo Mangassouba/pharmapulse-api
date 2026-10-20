@@ -208,7 +208,6 @@ router.get('/products/search', async (req, res, next) => {
       sale_price:      p.sale_price,
       stock:           p.stock,
       unit_type:       p.unit_type,
-      unit_quantity:   p.unit_quantity,
       units:           p.units,
       prescription_req: p.prescription_req,
       image_updated_at: p.image_updated_at,

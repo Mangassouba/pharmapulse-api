@@ -6,7 +6,7 @@ import { getPaginationParams } from '../utils/response.js'
 import { createAuditLog } from '../utils/audit.js'
 import { parseImageDataUrl } from '../utils/image.js'
 import { UNIT_TYPES } from '../validators/product.validator.js'
-import { singleUnit, syncMainUnit, normalizeUnits, saveUnits } from './productUnit.service.js'
+import { singleUnit, syncMainUnit, normalizeUnits, saveUnits, unitsByProduct } from './productUnit.service.js'
 
 const withCategory = { category: { columns: { id: true, name: true } } }
 // Packagings, largest first (box → blister → tablet)
@@ -236,18 +236,21 @@ export async function exportProducts(pharmacyId) {
     where: and(eq(products.pharmacyId, pharmacyId), isNull(products.deletedAt)),
     columns: {
       barcode: true, name: true, description: true, sale_price: true, purchase_price: true, stock: true,
-      threshold: true, unit_type: true, unit_quantity: true, prescription_req: true, is_divisible: true,
+      threshold: true, unit_type: true, prescription_req: true,
     },
-    with: withCategory,
+    // Packagings: the sheet shows stock and threshold in the main unit and a "Box=20; Blister=10" column
+    with: { ...withCategory, ...withUnits },
     orderBy: [asc(products.name)],
   })
 }
 
 // ── Import ───────────────────────────────────────────────────────────────────
 // Each row: { line, barcode, name, category, sale_price, purchase_price, stock?, threshold?, unit_type?,
-// unit_quantity?, prescription_req?, is_divisible?, description? }. A product is found by its barcode:
+// units?, prescription_req?, description? }. A product is found by its barcode:
 // known → updated, unknown → created. Stock only counts for new products (an "Stock initial" movement is
 // written, as in createProduct); an existing product's stock only changes through receptions, sales, inventory.
+// units: packagings as unit codes, "BOX=20;BLISTER=10;TABLET=1" (the front turns "Boîte=20 ; …" into codes);
+// unit_type names the main one (else the largest). Stock and threshold are given in the main unit.
 // All or nothing: one invalid row and nothing is saved, so the user fixes the file and imports it again.
 
 const blank = v => v === undefined || v === null || String(v).trim() === ''
@@ -293,7 +296,7 @@ function parseImportRow(raw, categoryIds, t) {
     if (!(n >= 0))       return invalid('validation.min_zero', key)
     data[key] = n
   }
-  for (const key of ['stock', 'threshold', 'unit_quantity']) {
+  for (const key of ['stock', 'threshold']) {
     const n = num(raw[key])
     if (n !== undefined && !(n >= 0)) return invalid('validation.min_zero', key)
     data[key] = n
@@ -302,7 +305,19 @@ function parseImportRow(raw, categoryIds, t) {
   if (unitType && !UNIT_TYPES.includes(unitType)) return invalid('validation.invalid_choice', 'unit_type')
   data.unit_type = unitType
 
-  for (const key of ['prescription_req', 'is_divisible']) {
+  const units = text(raw.units)
+  if (units) {
+    const list = units.split(/[;,]/).map(s => s.trim()).filter(Boolean).map(s => /^([A-Z_]+)\s*=\s*(\d+)$/.exec(s))
+    if (list.some(m => !m || !UNIT_TYPES.includes(m[1]))) return invalid('validation.invalid', 'units')
+    const main = unitType || [...list].sort((a, b) => b[2] - a[2])[0][1]
+    if (!list.some(m => m[1] === main)) return { error: t('product.units_one_main') }
+    try {
+      data.units = normalizeUnits(list.map(m => ({ unit: m[1], base_quantity: Number(m[2]), is_main: m[1] === main })), { t })
+    } catch (e) { return { error: e.message } }
+    data.unit_type = main
+  }
+
+  for (const key of ['prescription_req']) {
     const b = bool(raw[key])
     if (b === null) return invalid('validation.invalid', key)
     data[key] = b
@@ -330,9 +345,9 @@ export async function importProducts(pharmacyId, userId, rows, req) {
   })
 
   // Barcodes already in this pharmacy (deleted ones too: the unique index still covers them)
+  // Full rows: a packaging change converts the stock (saveUnits needs stock, threshold, pharmacyId)
   const existing = parsed.length ? await db.query.products.findMany({
     where: and(eq(products.pharmacyId, pharmacyId), inArray(products.barcode, parsed.map(p => p.data.barcode))),
-    columns: { id: true, barcode: true, deletedAt: true },
   }) : []
   const byBarcode = new Map(existing.map(p => [p.barcode, p]))
   for (const { line, data } of parsed) {
@@ -351,15 +366,21 @@ export async function importProducts(pharmacyId, userId, rows, req) {
 
   await db.transaction(async (tx) => {
     if (toCreate.length) {
-      const created = await tx.insert(products).values(toCreate.map(d => ({
-        ...toRow(products, d, ROW_OMIT),
-        pharmacyId,
-        userId,
-        stock:     d.stock ?? 0,
-        threshold: d.threshold ?? 10,
-      }))).returning({ id: products.id, stock: products.stock, unit_type: products.unit_type })
+      // Stock and threshold are given in the main unit; stored in base units (box of 20 → × 20)
+      const created = await tx.insert(products).values(toCreate.map(d => {
+        const size = d.units?.find(u => u.is_main).base_quantity ?? 1
+        return {
+          ...toRow(products, d, ROW_OMIT),
+          pharmacyId,
+          userId,
+          stock:     (d.stock ?? 0) * size,
+          threshold: (d.threshold ?? 10) * size,
+        }
+      })).returning({ id: products.id, stock: products.stock, unit_type: products.unit_type, barcode: products.barcode })
 
-      await tx.insert(productUnits).values(created.map(p => singleUnit(p.id, p.unit_type)))
+      const sheetUnits = new Map(toCreate.map(d => [d.barcode, d.units]))
+      await tx.insert(productUnits).values(created.flatMap(p =>
+        sheetUnits.get(p.barcode)?.map(u => ({ ...u, productId: p.id })) ?? [singleUnit(p.id, p.unit_type)]))
 
       const movements = created.filter(p => p.stock > 0).map(p => ({
         productId:      p.id,
@@ -375,10 +396,25 @@ export async function importProducts(pharmacyId, userId, rows, req) {
     }
 
     // Empty optional cells keep the current value (toRow skips undefined); stock is never changed here
-    for (const { stock, ...d } of toUpdate) {
-      const id = byBarcode.get(d.barcode).id
-      await tx.update(products).set(toRow(products, d, ROW_OMIT)).where(eq(products.id, id))
-      await syncMainUnit(tx, id, d.unit_type)
+    const currentUnits = await unitsByProduct(tx, toUpdate.map(d => byBarcode.get(d.barcode).id))
+    for (const { stock, units, ...d } of toUpdate) {
+      const product = byBarcode.get(d.barcode)
+      const current = currentUnits[product.id]
+      // Threshold in the main unit: of the packagings in the sheet if any, else of the current ones
+      const size = (units ?? current).find(u => u.is_main)?.base_quantity ?? 1
+      await tx.update(products)
+        .set({ ...toRow(products, d, ROW_OMIT), ...(d.threshold !== undefined && { threshold: d.threshold * size }) })
+        .where(eq(products.id, product.id))
+      if (units) {
+        // The sheet has no "sold" flag nor unit price: keep those of the units already configured
+        const merged = units.map(u => {
+          const was = current.find(c => c.unit === u.unit)
+          return was && !u.is_main ? { ...u, sellable: was.sellable, sale_price: was.sale_price } : u
+        })
+        await saveUnits(tx, product, merged, { userId, keepThreshold: d.threshold !== undefined }, req)
+      } else {
+        await syncMainUnit(tx, product.id, d.unit_type)
+      }
     }
   })
 

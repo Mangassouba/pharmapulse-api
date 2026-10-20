@@ -33,7 +33,7 @@ router.get('/verify/:code', async (req, res, next) => {
         details: {
           with: {
             product: {
-              columns: { id:true, name:true, barcode:true, unit_type:true, unit_quantity:true }
+              columns: { id:true, name:true, barcode:true, unit_type:true }
             }
           }
         }

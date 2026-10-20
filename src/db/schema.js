@@ -205,11 +205,6 @@ export const products = pgTable('products', {
   barcode:          text('barcode').notNull(),
   status:           productStatus('status').notNull().default('AVAILABLE'),
   unit_type:        unitType('unit_type').notNull().default('PIECE'),
-  unit_name:        text('unit_name'),
-  unit_quantity:    doublePrecision('unit_quantity'),
-  subunit_type:     unitType('subunit_type'),
-  subunit_name:     text('subunit_name'),
-  is_divisible:     boolean('is_divisible').notNull().default(false),
   image_updated_at: ts('image_updated_at'), // null = pas d'image ; sert aussi de version pour le cache (?v=)
   createdAt:        createdAt(),
   updatedAt:        updatedAt(),
@@ -483,19 +478,6 @@ export const stockMovements = pgTable('stockMovements', {
   fk('stockMovements', t.pharmacyId, pharmacy.id),
 ])
 
-export const unitConversions = pgTable('unitConversions', {
-  id:                serial('id').primaryKey(),
-  from_unit:         unitType('from_unit').notNull(),
-  to_unit:           unitType('to_unit').notNull(),
-  conversion_factor: doublePrecision('conversion_factor').notNull(),
-  productId:         integer('productId'),
-  createdAt:         createdAt(),
-  updatedAt:         updatedAt(),
-}, (t) => [
-  uniqueIndex('unitConversions_from_unit_to_unit_productId_key').on(t.from_unit, t.to_unit, t.productId),
-  fk('unitConversions', t.productId, products.id, 'set null'),
-])
-
 // ==================== MISC ====================
 
 export const auditLogs = pgTable('auditLogs', {
@@ -639,7 +621,6 @@ export const productsRelations = relations(products, ({ one, many }) => ({
   receptionDetails: many(receptionDetails),
   saleDetails:      many(saleDetails),
   stockMovements:   many(stockMovements),
-  unitConversions:  many(unitConversions),
   units:            many(productUnits),
 }))
 
@@ -702,10 +683,6 @@ export const stockMovementsRelations = relations(stockMovements, ({ one }) => ({
   user:     one(users, { fields: [stockMovements.userId], references: [users.id] }),
   batch:    one(batches, { fields: [stockMovements.batchId], references: [batches.id] }),
   pharmacy: one(pharmacy, { fields: [stockMovements.pharmacyId], references: [pharmacy.id] }),
-}))
-
-export const unitConversionsRelations = relations(unitConversions, ({ one }) => ({
-  product: one(products, { fields: [unitConversions.productId], references: [products.id] }),
 }))
 
 export const auditLogsRelations = relations(auditLogs, ({ one }) => ({
