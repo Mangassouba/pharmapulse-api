@@ -149,6 +149,16 @@ async function getVisitorStats() {
 
 // ── Pharmacies management ─────────────────────────────────────────────────────
 
+// Start of the paid period running now: the latest payment whose period has begun (a renewal
+// paid in advance only counts once it starts); trials and unpaid subscriptions use start_date
+function currentPeriodStart(sub) {
+  const now     = new Date()
+  const started = (sub.payments || [])
+    .filter(p => new Date(p.period_start) <= now)
+    .sort((a, b) => new Date(b.period_start) - new Date(a.period_start))
+  return started[0]?.period_start ?? sub.start_date
+}
+
 export async function listPharmacies(query) {
   const { page, pageSize, skip, take } = getPaginationParams(query)
   const { search, status, deleted } = query
@@ -162,11 +172,19 @@ export async function listPharmacies(query) {
   const [rows, total] = await Promise.all([
     db.query.pharmacy.findMany({
       where, offset: skip, limit: take,
-      with: { subscription: { columns: { plan: true, status: true, end_date: true } } },
+      with: { subscription: {
+        columns: { plan: true, status: true, start_date: true, end_date: true },
+        with:    { payments: { columns: { period_start: true } } },
+      } },
       orderBy: [deleted === 'true' ? desc(pharmacyTable.deletedAt) : desc(pharmacyTable.createdAt)],
     }),
     countWhere(pharmacyTable, where),
   ])
+  for (const r of rows) {
+    if (!r.subscription) continue
+    const { payments, ...sub } = r.subscription
+    r.subscription = { ...sub, current_period_start: currentPeriodStart(r.subscription) }
+  }
 
   const pharmacies = await withCounts(rows, {
     users:    [users, users.pharmacyId],
@@ -193,6 +211,7 @@ export async function getPharmacyDetail(id, req) {
     },
   })
   if (!pharmacy) throw { statusCode: 404, message: req.t('pharmacy.not_found') }
+  if (pharmacy.subscription) pharmacy.subscription.current_period_start = currentPeriodStart(pharmacy.subscription)
 
   const [withCount] = await withCounts([pharmacy], {
     products:   [products, products.pharmacyId],
