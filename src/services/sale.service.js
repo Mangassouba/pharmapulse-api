@@ -1,12 +1,12 @@
 import { eq, and, or, isNull, gte, lte, inArray, desc, count, sum, sql } from 'drizzle-orm'
 import db from '../config/database.js'
-import { products, sales, saleDetails, stockMovements } from '../db/schema.js'
+import { products, pharmacy, sales, saleDetails, stockMovements } from '../db/schema.js'
 import { contains } from '../db/helpers.js'
 import { getPaginationParams } from '../utils/response.js'
 import { createAuditLog } from '../utils/audit.js'
 import { generateInvoiceNumber } from '../utils/invoice.js'
 import { consumeBatches, movementParts } from './batch.service.js'
-import { unitsByProduct, lineUnit } from './productUnit.service.js'
+import { unitsByProduct, lineUnit, unitSalePrice } from './productUnit.service.js'
 
 export async function createSale(pharmacyId, userId, data, req) {
   const { items, customer, customer_phone, customer_email, payment_method, discount = 0, tax = 0 } = data
@@ -22,8 +22,11 @@ export async function createSale(pharmacyId, userId, data, req) {
   // Each line is sold in a unit of the product (`unit`: box, blister, tablet…; main unit by default).
   // Stock is counted in base units (tablets): baseQty = quantity × base units in that unit.
   const unitsMap = await unitsByProduct(db, productIds)
+  // Prices are the pharmacy's, never the ones sent by the browser: rounded in its currency
+  const [{ currency }] = await db.select({ currency: pharmacy.currency }).from(pharmacy).where(eq(pharmacy.id, pharmacyId))
   const units    = []
   const baseQty  = []
+  const prices   = []
   const needed   = {}
   for (const item of items) {
     const product = productMap[item.productId]
@@ -36,6 +39,7 @@ export async function createSale(pharmacyId, userId, data, req) {
     }
     units.push(unit)
     baseQty.push(base)
+    prices.push(unitSalePrice(product, unit, unitsMap[product.id].length ? unitsMap[product.id] : [unit], currency))
     needed[product.id] = (needed[product.id] || 0) + base
   }
 
@@ -70,15 +74,18 @@ export async function createSale(pharmacyId, userId, data, req) {
     // Calculate totals
     let subtotal = 0
     const detailsData = items.map((item, i) => {
-      const lineTotal = item.quantity * parseFloat(item.price) - parseFloat(item.discount || 0)
+      // A line discount is a deliberate gesture, kept; it can't exceed the line amount
+      const gross     = item.quantity * prices[i]
+      const lineDisc  = Math.min(parseFloat(item.discount || 0), gross)
+      const lineTotal = gross - lineDisc
       subtotal += lineTotal
       return {
         productId: item.productId,
         batchId:   allocations[i][0]?.batchId ?? null, // main batch; the per-batch split is in stockMovements
         quantity:  item.quantity,
         base_quantity: baseQty[i],
-        price:     parseFloat(item.price),
-        discount:  parseFloat(item.discount || 0),
+        price:     prices[i],
+        discount:  lineDisc,
         total:     lineTotal,
         unit_type: units[i].unit,
         unit_name: item.unit_name || null,

@@ -1,6 +1,7 @@
 import { eq, and, isNull, gte, lte, desc, count } from 'drizzle-orm'
 import db from '../config/database.js'
 import { unitsForDisplay } from './productUnit.service.js'
+import { consumeBatches, addToBatch, movementParts } from './batch.service.js'
 import { products, inventories, stockMovements } from '../db/schema.js'
 import { getPaginationParams } from '../utils/response.js'
 import { createAuditLog } from '../utils/audit.js'
@@ -37,19 +38,32 @@ export async function applyInventory(pharmacyId, userId, items, req) {
         })
         .where(eq(products.id, item.productId))
 
-      // Create stock movement only if there's a difference
-      if (diff !== 0) {
-        await tx.insert(stockMovements).values({
+      // Batches follow the count, with one stock movement per batch touched (as for a sale):
+      // - loss: taken from the batch given, then expired batches, then earliest expiry; what no batch covers is untracked
+      // - surplus: added to the batch given; without one it stays untracked (its expiry date is unknown)
+      let parts = []
+      if (diff < 0) {
+        const allocations = await consumeBatches(tx, {
+          pharmacyId, productId: item.productId, quantity: -diff, preferredBatchId: item.batchId, includeExpired: true,
+        }, req)
+        parts = movementParts(-diff, allocations, product.stock).map(p => ({ ...p, quantity: -p.quantity }))
+      } else if (diff > 0) {
+        if (item.batchId) await addToBatch(tx, { pharmacyId, productId: item.productId, batchId: item.batchId, quantity: diff }, req)
+        parts = [{ batchId: item.batchId ? Number(item.batchId) : null, quantity: diff, previous: product.stock, next: newStock }]
+      }
+      if (parts.length) {
+        await tx.insert(stockMovements).values(parts.map(part => ({
           productId:      item.productId,
           pharmacyId,
           userId,
+          batchId:        part.batchId,
           type:           'INVENTORY',
-          quantity:       diff,
-          previous_stock: product.stock,
-          new_stock:      newStock,
+          quantity:       part.quantity,
+          previous_stock: part.previous,
+          new_stock:      part.next,
           reference_id:   inv.id,
           reason:         item.notes || 'Ajustement inventaire',
-        })
+        })))
       }
 
       results.push({ productId: item.productId, name: product.name, previousStock: product.stock, newStock, diff })

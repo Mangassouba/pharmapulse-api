@@ -1,4 +1,4 @@
-import { eq, and, isNull, gte, lte, lt, gt, asc, count, sql } from 'drizzle-orm'
+import { eq, and, isNull, gte, lte, lt, gt, asc, count, sql, inArray } from 'drizzle-orm'
 import db from '../config/database.js'
 import { unitsForDisplay } from './productUnit.service.js'
 import { batches } from '../db/schema.js'
@@ -99,19 +99,21 @@ export async function checkAndUpdateExpiredBatches(pharmacyId) {
  * Take `quantity` of a product out of its batches, earliest expiry first (FEFO).
  * `preferredBatchId` (optional) is used first and must be an available batch of this pharmacy/product.
  * Only active, unexpired batches are used; whatever they cannot cover stays untracked.
+ * includeExpired (inventory losses): expired batches are used too, and first — they sort by expiry date,
+ * and are usually what was thrown away. A sale never takes from an expired batch.
  * Must run inside the stock-exit transaction (rows are locked FOR UPDATE).
  * Returns [{ batchId, quantity }] in consumption order.
  */
-export async function consumeBatches(tx, { pharmacyId, productId, quantity, preferredBatchId = null }, req) {
+export async function consumeBatches(tx, { pharmacyId, productId, quantity, preferredBatchId = null, includeExpired = false }, req) {
   const available = await tx.select({ id: batches.id, quantity: batches.quantity })
     .from(batches)
     .where(and(
       eq(batches.pharmacyId, pharmacyId),
       eq(batches.productId, productId),
-      eq(batches.status, 'ACTIVE'),
+      includeExpired ? inArray(batches.status, ['ACTIVE', 'EXPIRED']) : eq(batches.status, 'ACTIVE'),
       isNull(batches.deletedAt),
       gt(batches.quantity, 0),
-      gte(batches.expiration_date, new Date()),
+      includeExpired ? undefined : gte(batches.expiration_date, new Date()),
     ))
     .orderBy(asc(batches.expiration_date), asc(batches.id))
     .for('update')
@@ -134,6 +136,23 @@ export async function consumeBatches(tx, { pharmacyId, productId, quantity, pref
     remaining -= take
   }
   return allocations
+}
+
+/**
+ * Put `quantity` back into one batch of the product (inventory surplus found on the shelf).
+ * An emptied batch becomes usable again, as when a reception refills it. Inside the inventory transaction.
+ */
+export async function addToBatch(tx, { pharmacyId, productId, batchId, quantity }, req) {
+  const [batch] = await tx.select({ id: batches.id }).from(batches)
+    .where(and(eq(batches.id, Number(batchId)), eq(batches.pharmacyId, pharmacyId), eq(batches.productId, productId), isNull(batches.deletedAt)))
+    .for('update')
+  if (!batch) throw { statusCode: 422, message: req.t('batch.not_available') }
+  await tx.update(batches)
+    .set({
+      quantity: sql`${batches.quantity} + ${quantity}`,
+      status:   sql`case when ${batches.status} = 'DEPLETED' then 'ACTIVE'::"BatchStatus" else ${batches.status} end`,
+    })
+    .where(eq(batches.id, batch.id))
 }
 
 /**

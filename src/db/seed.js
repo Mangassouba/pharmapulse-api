@@ -53,13 +53,28 @@ async function seedProducts(ph, userId, cats, stocks) {
   for (const [i, p] of CATALOG.entries()) {
     const stock = stocks[i]
     if (stock === undefined) continue
-    rows.push(await upsert(products, and(eq(products.barcode, p.bc), eq(products.pharmacyId, ph.id)), {
+    const where = and(eq(products.barcode, p.bc), eq(products.pharmacyId, ph.id))
+    const [existing] = await db.select().from(products).where(where).limit(1)
+    if (existing) {
+      rows.push(existing)
+      // Une seule unité (boîte) ; déjà présente sauf pour un produit créé avant les conditionnements
+      await db.insert(productUnits).values(singleUnit(existing.id, 'BOX')).onConflictDoNothing()
+      continue
+    }
+    const [created] = await db.insert(products).values({
       name:p.name, barcode:p.bc, categoryId:cats[p.cat].id, pharmacyId:ph.id, userId,
       sale_price:p.sale, purchase_price:p.buy, stock, threshold:20,
       status: stock===0 ? 'OUT_OF_STOCK' : 'AVAILABLE', unit_type:'BOX',
-    }))
-    // Une seule unité (boîte) ; déjà présente si le produit existait
-    await db.insert(productUnits).values(singleUnit(rows.at(-1).id, 'BOX')).onConflictDoNothing()
+    }).returning()
+    await db.insert(productUnits).values(singleUnit(created.id, 'BOX'))
+    // Mouvement « Stock initial », comme à la création dans l'app : le stock reste égal à la somme des mouvements
+    if (stock > 0) {
+      await db.insert(stockMovements).values({
+        productId:created.id, pharmacyId:ph.id, userId, type:'ENTRY',
+        quantity:stock, previous_stock:0, new_stock:stock, reason:'Stock initial',
+      })
+    }
+    rows.push(created)
   }
   return rows
 }

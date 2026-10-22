@@ -5,7 +5,8 @@ export const saleValidator = [
   body('items').isArray({ min: 1 }).withMessage('validation.at_least_one_item'),
   body('items.*.productId').isInt({ min: 1 }).withMessage('validation.select'),
   body('items.*.quantity').isFloat({ min: 0.01 }).withMessage('validation.above_zero'),
-  body('items.*.price').isFloat({ min: 0 }).withMessage('validation.min_zero'),
+  // Indicative only: the API prices each line itself (product / unit price)
+  body('items.*.price').optional().isFloat({ min: 0 }).withMessage('validation.min_zero'),
   body('items.*.batchId').optional().isInt({ min: 1 }),
   // Unit sold (box, blister, tablet…); must be a sold unit of the product — main unit by default
   body('items.*.unit').optional({ values: 'falsy' }).isIn(UNIT_TYPES).withMessage('validation.invalid_choice'),
