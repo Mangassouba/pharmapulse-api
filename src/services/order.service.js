@@ -1,6 +1,6 @@
 import { eq, and, isNull, gte, lte, desc, count } from 'drizzle-orm'
 import db from '../config/database.js'
-import { orders, orderDetails } from '../db/schema.js'
+import { orders, orderDetails, orderSource } from '../db/schema.js'
 import { contains } from '../db/helpers.js'
 import { getPaginationParams } from '../utils/response.js'
 import { createAuditLog } from '../utils/audit.js'
@@ -59,11 +59,14 @@ export async function createOrder(pharmacyId, userId, data, req) {
 export async function getOrders(pharmacyId, query) {
   const { page, pageSize, skip, take } = getPaginationParams(query)
   const { status, search, dateFrom, dateTo } = query
+  // Ignore unknown values rather than letting Postgres reject the enum cast
+  const source = orderSource.enumValues.includes(query.source) ? query.source : undefined
 
   const where = and(
     eq(orders.pharmacyId, pharmacyId),
     isNull(orders.deletedAt),
     status   ? eq(orders.status, status) : undefined,
+    source   ? eq(orders.source, source) : undefined,
     search   ? contains(orders.customer, search) : undefined,
     dateFrom ? gte(orders.order_date, new Date(dateFrom)) : undefined,
     dateTo   ? lte(orders.order_date, new Date(dateTo + 'T23:59:59')) : undefined,
