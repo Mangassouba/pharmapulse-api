@@ -33,11 +33,7 @@ export async function markAllRead(req, res, next) {
   try {
     await db.update(notifications)
       .set({ is_read: true })
-      .where(and(
-        eq(notifications.pharmacyId, req.user.pharmacyId),
-        eq(notifications.userId, req.user.id),
-        eq(notifications.is_read, false),
-      ))
+      .where(and(visibleTo(req.user), eq(notifications.is_read, false)))
     return successResponse(res, { message: req.t('notification.marked_read') })
   } catch (err) { next(err) }
 }
