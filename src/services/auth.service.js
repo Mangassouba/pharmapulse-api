@@ -21,7 +21,7 @@ const meQuery = {
   },
   with: {
     pharmacy: {
-      columns: { id: true, name: true, email: true, phone: true, address: true, city: true, country: true, currency: true, is_active: true, duty_days: true, duty_start: true, duty_end: true, latitude: true, longitude: true, logo_updated_at: true },
+      columns: { id: true, name: true, email: true, phone: true, address: true, city: true, country: true, currency: true, license_number: true, is_active: true, duty_days: true, duty_start: true, duty_end: true, latitude: true, longitude: true, logo_updated_at: true },
     },
   },
 }
@@ -283,7 +283,41 @@ export async function updateMe(userId, data, req) {
   return updated
 }
 
-export async function updateDuty(pharmacyId, { dutyDays, dutyStart = null, dutyEnd = null }, req) {
+export async function updatePharmacyInfo(pharmacyId, { name, email, phone, address, city }, req) {
+  const values = {
+    name:    name.trim(),
+    email:   email?.trim()   || null,
+    phone:   phone?.trim()   || null,
+    address: address?.trim() || null,
+    city:    city?.trim()    || null,
+  }
+  const [updated] = await db.update(pharmacyTable)
+    .set(values)
+    .where(eq(pharmacyTable.id, pharmacyId))
+    .returning({
+      id:      pharmacyTable.id,
+      name:    pharmacyTable.name,
+      email:   pharmacyTable.email,
+      phone:   pharmacyTable.phone,
+      address: pharmacyTable.address,
+      city:    pharmacyTable.city,
+    })
+  if (!updated) throw { statusCode: 404, message: req.t('pharmacy.not_found') }
+
+  await createAuditLog({
+    action: 'UPDATE',
+    entity: 'pharmacy',
+    entity_id: pharmacyId,
+    new_values: values,
+    userId: req.user.id,
+    pharmacyId,
+    req,
+  })
+
+  return updated
+}
+
+export async function updateDuty(pharmacyId,{ dutyDays, dutyStart = null, dutyEnd = null }, req) {
   const values = {
     duty_days:  [...new Set(dutyDays)].sort((a, b) => a - b),
     duty_start: dutyStart,

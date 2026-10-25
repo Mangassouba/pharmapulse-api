@@ -31,7 +31,16 @@ export const updateMeValidator = [
   body('address').optional({ checkFalsy: true }).trim().isLength({ max: 255 }),
 ]
 
-const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/
+// Pharmacy information editable by its admin (country/currency and license stay with the super admin)
+export const pharmacyInfoValidator = [
+  body('name').trim().notEmpty().withMessage('validation.required').isLength({ min: 2, max: 150 }),
+  body('email').optional({ checkFalsy: true }).trim().isEmail().withMessage('validation.invalid_email'),
+  body('phone').optional({ checkFalsy: true }).trim().isLength({ max: 30 }),
+  body('address').optional({ checkFalsy: true }).trim().isLength({ max: 255 }),
+  body('city').optional({ checkFalsy: true }).trim().isLength({ max: 100 }),
+]
+
+const HHMM =/^([01]\d|2[0-3]):[0-5]\d$/
 
 export const dutyValidator = [
   body('dutyDays').isArray({ max: 7 }).withMessage('validation.invalid'),

@@ -3,7 +3,7 @@ import { body } from 'express-validator'
 import * as ctrl from '../controllers/auth.controller.js'
 import { authenticate, authorize } from '../middlewares/auth.js'
 import { validate } from '../middlewares/validate.js'
-import { registerValidator, loginValidator, changePasswordValidator, updateMeValidator, dutyValidator, locationValidator, forgotPasswordValidator, resetPasswordValidator } from '../validators/auth.validator.js'
+import { registerValidator, loginValidator, changePasswordValidator, updateMeValidator, pharmacyInfoValidator, dutyValidator, locationValidator, forgotPasswordValidator, resetPasswordValidator } from '../validators/auth.validator.js'
 
 const router = Router()
 
@@ -62,6 +62,13 @@ router.post('/logout', authenticate, ctrl.logout)
  * @access Private
  */
 router.put('/password', authenticate, changePasswordValidator, validate, ctrl.changePassword)
+
+/**
+ * @route  PUT /api/auth/pharmacy/info
+ * @desc   Update the pharmacy name and contact details (name, email, phone, address, city)
+ * @access Private (ADMIN)
+ */
+router.put('/pharmacy/info', authenticate, authorize('ADMIN'), pharmacyInfoValidator, validate, ctrl.updatePharmacyInfo)
 
 /**
  * @route  PUT /api/auth/pharmacy/duty

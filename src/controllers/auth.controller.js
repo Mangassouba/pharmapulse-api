@@ -57,6 +57,13 @@ export async function resetPassword(req, res, next) {
   } catch (err) { next(err) }
 }
 
+export async function updatePharmacyInfo(req, res, next) {
+  try {
+    const data = await authService.updatePharmacyInfo(req.user.pharmacyId, req.body, req)
+    return successResponse(res, { message: req.t('pharmacy.updated'), data })
+  } catch (err) { next(err) }
+}
+
 export async function updateDuty(req, res, next) {
   try {
     const data = await authService.updateDuty(req.user.pharmacyId, req.body, req)
