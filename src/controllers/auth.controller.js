@@ -95,3 +95,10 @@ export async function deleteLogo(req, res, next) {
 export async function logout(req, res) {
   return successResponse(res, { message: req.t('auth.logout_success') })
 }
+
+export async function mySubscription(req, res, next) {
+  try {
+    const data = await authService.getMySubscription(req.user.pharmacyId, req.user.role)
+    return successResponse(res, { data: data ?? {} })
+  } catch (err) { next(err) }
+}

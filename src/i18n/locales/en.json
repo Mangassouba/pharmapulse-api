@@ -272,6 +272,22 @@
       "title": "⏳ Trial ends in {{days}} days: {{pharmacy}}",
       "message": "The free trial ends on {{end_date}}. The pharmacy has been notified by email."
     },
+    "subscription_ending_tomorrow": {
+      "title": "⏳ Subscription ending soon",
+      "message": "Your subscription ends tomorrow ({{end_date}}). Renew it to avoid any interruption."
+    },
+    "subscription_ending": {
+      "title": "⏳ Subscription ending soon",
+      "message": "Your subscription ends in {{days}} days ({{end_date}}). Renew it to avoid any interruption."
+    },
+    "super_subscription_ending_tomorrow": {
+      "title": "⏳ Subscription ends tomorrow: {{pharmacy}}",
+      "message": "The paid subscription ends on {{end_date}}. The pharmacy has been notified by email."
+    },
+    "super_subscription_ending": {
+      "title": "⏳ Subscription ends in {{days}} days: {{pharmacy}}",
+      "message": "The paid subscription ends on {{end_date}}. The pharmacy has been notified by email."
+    },
     "order_picked_up": {
       "title": "✅ Order {{code}} validated",
       "message": "Pickup by {{customer}} confirmed — {{amount}} {{currency}}."

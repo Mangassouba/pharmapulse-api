@@ -50,6 +50,14 @@ router.get('/me', authenticate, ctrl.me)
 router.put('/me', authenticate, updateMeValidator, validate, ctrl.updateMe)
 
 /**
+ * @route  GET /api/auth/subscription
+ * @desc   Current pharmacy subscription (plan, status, dates, days left) + payment history for ADMIN.
+ *         Not behind requireActivePharmacy, so it stays readable once the subscription has expired.
+ * @access Private
+ */
+router.get('/subscription', authenticate, ctrl.mySubscription)
+
+/**
  * @route  POST /api/auth/logout
  * @desc   Logout (client-side token removal)
  * @access Private

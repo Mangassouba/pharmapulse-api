@@ -1,7 +1,7 @@
 import { eq, and, gt, lte, isNull, inArray } from 'drizzle-orm'
 import db from '../config/database.js'
 import { subscriptions, users, auditLogs, notifications } from '../db/schema.js'
-import { sendMail, trialExpiringEmail } from '../config/mailer.js'
+import { sendMail, trialExpiringEmail, subscriptionExpiringEmail } from '../config/mailer.js'
 import { createAuditLog } from '../utils/audit.js'
 import { notifySuperAdmins } from '../services/superNotification.service.js'
 import { TRIAL_REMINDER_DAYS } from '../utils/subscription.js'
@@ -13,16 +13,23 @@ const INTERVAL_MS  = 60 * 60 * 1000 // hourly
 const DAY_MS       = 86400000
 const STAGES       = [...TRIAL_REMINDER_DAYS].sort((a, b) => a - b)
 
+// Per status: audit action prefix, email template, notification keys (pharmacy / SuperAdmin)
+const KINDS = {
+  TRIAL:  { action: 'TRIAL_REMINDER',   email: trialExpiringEmail,        key: 'trial_ending',        superKey: 'super_trial_ending' },
+  ACTIVE: { action: 'RENEWAL_REMINDER', email: subscriptionExpiringEmail, key: 'subscription_ending', superKey: 'super_subscription_ending' },
+}
+
 /**
- * Email the pharmacy admins of every trial ending within the largest reminder window.
- * Each stage (J-7, J-1…) is sent once per subscription; sent stages are recorded in the
- * audit log (not user-deletable), so restarts and hourly runs never resend.
+ * Email the pharmacy admins of every trial or paid subscription ending within the largest
+ * reminder window. Each stage (J-7, J-1…) is sent once per subscription end date; sent stages
+ * are recorded in the audit log (not user-deletable), so restarts and hourly runs never resend,
+ * while a renewed subscription (same row, later end date) gets its reminders again.
  */
 export async function runTrialReminders() {
   const now = new Date()
-  const trials = await db.query.subscriptions.findMany({
+  const subs = await db.query.subscriptions.findMany({
     where: and(
-      eq(subscriptions.status, 'TRIAL'),
+      inArray(subscriptions.status, Object.keys(KINDS)),
       gt(subscriptions.end_date, now),
       lte(subscriptions.end_date, new Date(now.getTime() + STAGES.at(-1) * DAY_MS)),
     ),
@@ -30,18 +37,20 @@ export async function runTrialReminders() {
   })
 
   let sent = 0
-  for (const sub of trials) {
+  for (const sub of subs) {
     if (!sub.pharmacy || sub.pharmacy.deletedAt) continue
 
+    const kind     = KINDS[sub.status]
     const daysLeft = Math.ceil((sub.end_date - now) / DAY_MS)
     const stage    = STAGES.find(s => daysLeft <= s)
-    const action   = `TRIAL_REMINDER_J${stage}`
+    const action   = `${kind.action}_J${stage}`
 
-    const already = await db.query.auditLogs.findFirst({
+    const logs = await db.query.auditLogs.findMany({
       where: and(eq(auditLogs.action, action), eq(auditLogs.entity, 'subscriptions'), eq(auditLogs.entity_id, sub.id)),
-      columns: { id: true },
+      columns: { new_values: true },
     })
-    if (already) continue
+    const endTime = new Date(sub.end_date).getTime()
+    if (logs.some(l => new Date(l.new_values?.end_date).getTime() === endTime)) continue
 
     const admins = await db.query.users.findMany({
       where: and(eq(users.pharmacyId, sub.pharmacyId), eq(users.role, 'ADMIN'), eq(users.status, 'ACTIVE'), isNull(users.deletedAt)),
@@ -56,22 +65,22 @@ export async function runTrialReminders() {
       await sendMail({
         to: admins.map(a => a.email),
         cc,
-        ...await trialExpiringEmail({ pharmacy: sub.pharmacy, daysLeft, endDate: sub.end_date, link: `${FRONTEND_URL}/login` }),
+        ...await kind.email({ pharmacy: sub.pharmacy, daysLeft, endDate: sub.end_date, link: `${FRONTEND_URL}/app/parametres` }),
       })
     } catch {
       continue // already logged by sendMail; retried on the next run
     }
 
+    const tomorrow = daysLeft <= 1 ? '_tomorrow' : ''
     await db.insert(notifications).values({
       pharmacyId: sub.pharmacyId,
-      ...notif(daysLeft <= 1 ? 'trial_ending_tomorrow' : 'trial_ending', { days: daysLeft }),
+      ...notif(kind.key + tomorrow, { days: daysLeft, end_date: sub.end_date }),
       type:    'INFO',
     })
 
-    // Heads-up for the SuperAdmin, to follow up with the pharmacy before the trial ends
+    // Heads-up for the SuperAdmin, to follow up with the pharmacy before the end date
     await notifySuperAdmins({
-      ...notif(daysLeft <= 1 ? 'super_trial_ending_tomorrow' : 'super_trial_ending',
-        { days: daysLeft, pharmacy: sub.pharmacy.name, end_date: sub.end_date }),
+      ...notif(kind.superKey + tomorrow, { days: daysLeft, pharmacy: sub.pharmacy.name, end_date: sub.end_date }),
       type:    'WARNING',
       link:    '/super/pharmacies',
       pharmacyId: sub.pharmacyId,
@@ -87,7 +96,7 @@ export async function runTrialReminders() {
     sent++
   }
 
-  if (sent) logger.info(`Rappels de fin d'essai envoyés : ${sent}`)
+  if (sent) logger.info(`Rappels de fin d'abonnement envoyés : ${sent}`)
   return sent
 }
 
@@ -110,7 +119,7 @@ async function tick() {
   if (running) return
   running = true
   try { await expireSubscriptions(); await runTrialReminders() }
-  catch (err) { logger.error(`Rappels de fin d'essai: ${err.message}`) }
+  catch (err) { logger.error(`Rappels de fin d'abonnement: ${err.message}`) }
   finally { running = false }
 }
 

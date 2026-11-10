@@ -9,7 +9,7 @@ import { parseImageDataUrl } from '../utils/image.js'
 import { accountExistsForPharmacyName } from '../db/helpers.js'
 import { notif } from '../utils/notification.js'
 import { notifySuperAdmins } from './superNotification.service.js'
-import { TRIAL_DAYS, DEFAULT_PLAN, CURRENCY } from '../utils/subscription.js'
+import { TRIAL_DAYS, DEFAULT_PLAN, CURRENCY, currentPeriodStart } from '../utils/subscription.js'
 import { countryFields } from '../config/countries.js'
 
 const FRONTEND_URL = (process.env.FRONTEND_URL || 'http://localhost:5173').replace(/\/$/, '')
@@ -420,4 +420,40 @@ export async function deleteLogo(pharmacyId, req) {
   })
 
   return { logo_updated_at: null }
+}
+
+/**
+ * The pharmacy's own subscription, for its "Subscription" card and the topbar countdown.
+ * period_start = activation of the latest subscription/renewal (drives the card's progress bar).
+ * Payment history is only returned to ADMIN users (amounts are billing data).
+ */
+export async function getMySubscription(pharmacyId, role) {
+  if (!pharmacyId) return null
+  const sub = await db.query.subscriptions.findFirst({
+    where: eq(subscriptions.pharmacyId, pharmacyId),
+    columns: { id: true, plan: true, status: true, start_date: true, end_date: true, trial_end_date: true, amount: true, currency: true },
+    with: { payments: {
+      columns: { id: true, amount: true, currency: true, method: true, reference: true, paid_at: true, period_start: true, period_end: true },
+      orderBy: (p, { desc }) => [desc(p.paid_at)],
+    } },
+  })
+  if (!sub) return null
+
+  // Activation of the latest subscription/renewal → end_date (same rule as the SuperAdmin views)
+  const now         = Date.now()
+  const periodStart = currentPeriodStart(sub)
+
+  // Payment history is billing data: ADMIN only
+  const { payments, ...rest } = sub
+
+  const msLeft   = new Date(sub.end_date) - now
+  const expired  = msLeft <= 0
+  return {
+    ...rest,
+    ...(role === 'ADMIN' ? { payments } : {}),
+    period_start: periodStart,
+    // A TRIAL/ACTIVE past its end is expired even before the hourly job flags it
+    status:    expired && ['TRIAL', 'ACTIVE'].includes(sub.status) ? 'EXPIRED' : sub.status,
+    days_left: expired ? 0 : Math.ceil(msLeft / 86400000),
+  }
 }

@@ -272,6 +272,22 @@
       "title": "⏳ Fin d'essai dans {{days}} jours : {{pharmacy}}",
       "message": "L'essai gratuit se termine le {{end_date}}. La pharmacie a été prévenue par email."
     },
+    "subscription_ending_tomorrow": {
+      "title": "⏳ Abonnement bientôt expiré",
+      "message": "Votre abonnement expire demain ({{end_date}}). Renouvelez-le pour éviter toute interruption."
+    },
+    "subscription_ending": {
+      "title": "⏳ Abonnement bientôt expiré",
+      "message": "Votre abonnement expire dans {{days}} jours ({{end_date}}). Renouvelez-le pour éviter toute interruption."
+    },
+    "super_subscription_ending_tomorrow": {
+      "title": "⏳ Abonnement expire demain : {{pharmacy}}",
+      "message": "L'abonnement payé se termine le {{end_date}}. La pharmacie a été prévenue par email."
+    },
+    "super_subscription_ending": {
+      "title": "⏳ Abonnement expire dans {{days}} jours : {{pharmacy}}",
+      "message": "L'abonnement payé se termine le {{end_date}}. La pharmacie a été prévenue par email."
+    },
     "order_picked_up": {
       "title": "✅ Commande {{code}} validée",
       "message": "Retrait de {{customer}} confirmé — {{amount}} {{currency}}."

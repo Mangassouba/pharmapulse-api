@@ -272,6 +272,22 @@
       "title": "⏳ تنتهي التجربة خلال {{days}} أيام: {{pharmacy}}",
       "message": "تنتهي التجربة المجانية في {{end_date}}. تم إبلاغ الصيدلية عبر البريد الإلكتروني."
     },
+    "subscription_ending_tomorrow": {
+      "title": "⏳ اشتراكك على وشك الانتهاء",
+      "message": "ينتهي اشتراكك غدًا ({{end_date}}). جدّده لتجنب أي انقطاع."
+    },
+    "subscription_ending": {
+      "title": "⏳ اشتراكك على وشك الانتهاء",
+      "message": "ينتهي اشتراكك خلال {{days}} أيام ({{end_date}}). جدّده لتجنب أي انقطاع."
+    },
+    "super_subscription_ending_tomorrow": {
+      "title": "⏳ ينتهي الاشتراك غدًا: {{pharmacy}}",
+      "message": "ينتهي الاشتراك المدفوع في {{end_date}}. تم إبلاغ الصيدلية عبر البريد الإلكتروني."
+    },
+    "super_subscription_ending": {
+      "title": "⏳ ينتهي الاشتراك خلال {{days}} أيام: {{pharmacy}}",
+      "message": "ينتهي الاشتراك المدفوع في {{end_date}}. تم إبلاغ الصيدلية عبر البريد الإلكتروني."
+    },
     "order_picked_up": {
       "title": "✅ تمت المصادقة على الطلب {{code}}",
       "message": "تم تأكيد استلام {{customer}} — {{amount}} {{currency}}."

@@ -13,7 +13,7 @@ import { parseImageDataUrl } from '../utils/image.js'
 import { notif } from '../utils/notification.js'
 import { stripSecrets } from '../utils/audit.js'
 import { getSiteName, setSiteName, setSiteLogo, removeSiteLogo } from './site.service.js'
-import { subscriptionAmount, DEFAULT_PLAN, CURRENCY, MONTHLY_PRICE, TRIAL_DAYS } from '../utils/subscription.js'
+import { subscriptionAmount, DEFAULT_PLAN, CURRENCY, MONTHLY_PRICE, TRIAL_DAYS, currentPeriodStart } from '../utils/subscription.js'
 import { countryFields } from '../config/countries.js'
 
 // Users whose pharmacy was not deleted (a deleted pharmacy's accounts are hidden from the platform)
@@ -149,15 +149,6 @@ async function getVisitorStats() {
 
 // ── Pharmacies management ─────────────────────────────────────────────────────
 
-// Start of the paid period running now: the latest payment whose period has begun (a renewal
-// paid in advance only counts once it starts); trials and unpaid subscriptions use start_date
-function currentPeriodStart(sub) {
-  const now     = new Date()
-  const started = (sub.payments || [])
-    .filter(p => new Date(p.period_start) <= now)
-    .sort((a, b) => new Date(b.period_start) - new Date(a.period_start))
-  return started[0]?.period_start ?? sub.start_date
-}
 
 export async function listPharmacies(query) {
   const { page, pageSize, skip, take } = getPaginationParams(query)
@@ -174,7 +165,7 @@ export async function listPharmacies(query) {
       where, offset: skip, limit: take,
       with: { subscription: {
         columns: { plan: true, status: true, start_date: true, end_date: true },
-        with:    { payments: { columns: { period_start: true } } },
+        with:    { payments: { columns: { paid_at: true } } },
       } },
       orderBy: [deleted === 'true' ? desc(pharmacyTable.deletedAt) : desc(pharmacyTable.createdAt)],
     }),

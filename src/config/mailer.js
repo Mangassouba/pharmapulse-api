@@ -118,3 +118,22 @@ export async function trialExpiringEmail({ pharmacy, daysLeft, endDate, link }) 
 <p>L'équipe ${siteHtml}</p>`,
   }
 }
+
+export async function subscriptionExpiringEmail({ pharmacy, daysLeft, endDate, link }) {
+  const site = await getSiteName()
+  const siteHtml = escapeHtml(site)
+  const endLabel = new Date(endDate).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })
+  const when     = daysLeft <= 1 ? 'demain' : `dans ${daysLeft} jours`
+  const price    = `${MONTHLY_PRICE.toLocaleString('fr-FR')} ${CURRENCY}`
+  const methods  = PAYMENT_METHODS.join(' / ')
+
+  return {
+    subject: `${site} — Votre abonnement expire ${when}`,
+    text: `Bonjour,\n\nL'abonnement de « ${pharmacy.name} » expire ${when} (le ${endLabel}).\n\nPour le renouveler sans interruption, payez au ${PAYMENT_NUMBER} (${methods}) — ${price} / mois. Votre abonnement sera prolongé dès réception du paiement.\n\nAccéder à votre espace : ${link}\n\nL'équipe ${site}`,
+    html: `<p>Bonjour,</p>
+<p style="padding:10px 14px;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;color:#92400e;">L'abonnement de <strong>${escapeHtml(pharmacy.name)}</strong> expire <strong>${when}</strong> (le ${endLabel}).</p>
+<p>Pour le renouveler sans interruption, payez au <strong style="font-family:monospace;">${PAYMENT_NUMBER}</strong> sur <strong>${escapeHtml(methods)}</strong> — <strong>${price} / mois</strong>. Votre abonnement sera prolongé dès réception du paiement.</p>
+<p><a href="${link}" style="display:inline-block;padding:10px 18px;background:#16a34a;color:#fff;border-radius:8px;text-decoration:none;font-weight:600;">Accéder à mon espace</a></p>
+<p>L'équipe ${siteHtml}</p>`,
+  }
+}
