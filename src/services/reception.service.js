@@ -4,7 +4,7 @@ import { products, batches, receptions, receptionDetails, stockMovements } from 
 import { contains } from '../db/helpers.js'
 import { getPaginationParams } from '../utils/response.js'
 import { createAuditLog } from '../utils/audit.js'
-import { unitsByProduct, lineUnit } from './productUnit.service.js'
+import { unitsByProduct, lineUnit, mainUnitSizes } from './productUnit.service.js'
 
 export async function createReception(pharmacyId, userId, data, req) {
   const { supplier, invoice_number, items } = data
@@ -56,6 +56,10 @@ export async function createReception(pharmacyId, userId, data, req) {
         base_quantity: item.quantity * unit.base_quantity, // what enters stock and batch on validation
         price:        parseFloat(item.price),
         total:        lineTotal,
+        // Kept only when it really changes the price: validating then sets it on the product
+        new_sale_price: item.new_sale_price != null && Number(item.new_sale_price) !== Number(product.sale_price)
+          ? Number(item.new_sale_price)
+          : null,
         unit_type:    unit.unit,
         unit_quantity: item.unit_quantity || null,
       })
@@ -101,6 +105,8 @@ export async function completeReception(id, pharmacyId, userId, status, req) {
   const alreadyProcessed = { statusCode: 409, message: req.t('reception.already_processed') }
   if (reception.status !== 'PENDING') throw alreadyProcessed
 
+  const priceChanges = [] // sale prices changed by this reception, for the audit log
+
   await db.transaction(async (tx) => {
     // Only a PENDING reception can be processed, once (also guards against a double click)
     const [claimed] = await tx.update(receptions).set({ status })
@@ -128,6 +134,12 @@ export async function completeReception(id, pharmacyId, userId, status, req) {
     if (status === 'COMPLETED' || status === 'PARTIAL') {
       // Stock, batches and movements are counted in base units (base_quantity), not in received boxes
       for (const detail of reception.details) {
+        // Purchase cost of one base unit: the line price is per received unit (box of 16 at 48 → 3 a tablet).
+        // A price of 0 means "not entered": the batch keeps the cost it had (or none).
+        const unitCost = Number(detail.price) > 0 && detail.base_quantity > 0
+          ? Number(detail.price) * detail.quantity / detail.base_quantity
+          : null
+
         if (detail.batchId) {
           await tx.update(batches)
             .set({
@@ -135,6 +147,15 @@ export async function completeReception(id, pharmacyId, userId, status, req) {
               initial_quantity: sql`${batches.initial_quantity} + ${detail.base_quantity}`,
               // A batch emptied by sales becomes usable again once refilled
               status:           sql`case when ${batches.status} = 'DEPLETED' then 'ACTIVE'::"BatchStatus" else ${batches.status} end`,
+              // Its cost is the price paid. Refilled while units remain at another price (same batch number
+              // delivered twice): average of the two, weighted by quantity. SET reads the row before update.
+              ...(unitCost != null && {
+                unit_cost: sql`case
+                  when ${batches.unit_cost} is null or ${batches.quantity} <= 0 then ${unitCost}::numeric
+                  else (${batches.quantity}::numeric * ${batches.unit_cost} + ${detail.base_quantity}::numeric * ${unitCost}::numeric)
+                       / (${batches.quantity}::numeric + ${detail.base_quantity}::numeric)
+                end`,
+              }),
             })
             .where(eq(batches.id, detail.batchId))
         }
@@ -142,10 +163,20 @@ export async function completeReception(id, pharmacyId, userId, status, req) {
         const product = await tx.query.products.findFirst({ where: eq(products.id, detail.productId) })
         const newStock = (product?.stock || 0) + detail.base_quantity
 
+        // The product's purchase price becomes the last price paid (per main unit): a reference for the
+        // pharmacist and the cost of stock outside any batch. Its sale price only changes when the pharmacist
+        // entered a new one on the line (main unit: units priced pro rata follow, units with their own price don't).
+        const mainBq = (await mainUnitSizes(tx, [detail.productId]))[detail.productId]
+        const newSalePrice = detail.new_sale_price != null ? Number(detail.new_sale_price) : null
+        if (newSalePrice != null && newSalePrice !== Number(product?.sale_price)) {
+          priceChanges.push({ productId: detail.productId, old: Number(product?.sale_price), new: newSalePrice })
+        }
         await tx.update(products)
           .set({
             stock:  newStock,
             status: newStock > 0 ? 'AVAILABLE' : 'OUT_OF_STOCK',
+            ...(unitCost != null && { purchase_price: Math.round(unitCost * mainBq * 100) / 100 }),
+            ...(newSalePrice != null && { sale_price: newSalePrice }),
           })
           .where(eq(products.id, detail.productId))
 
@@ -168,7 +199,7 @@ export async function completeReception(id, pharmacyId, userId, status, req) {
 
   await createAuditLog({
     action: 'COMPLETE_RECEPTION', entity: 'receptions', entity_id: id,
-    new_values: { status }, userId, pharmacyId, req,
+    new_values: { status, ...(priceChanges.length && { sale_price_changes: priceChanges }) }, userId, pharmacyId, req,
   })
 }
 

@@ -9,7 +9,8 @@ import { orders, products, stockMovements, notifications, users } from '../db/sc
 import { createSaleFromOrder } from '../services/sale.service.js'
 import { intlLocale } from '../i18n/index.js'
 import { notif } from '../utils/notification.js'
-import { consumeBatches, movementParts } from '../services/batch.service.js'
+import { consumeBatches, movementParts, exitCost, productUnitCost } from '../services/batch.service.js'
+import { unitsByProduct } from '../services/productUnit.service.js'
 
 const PAYMENT_METHODS = ['CASH', 'CARD', 'TRANSFER', 'INSURANCE']
 
@@ -136,6 +137,9 @@ router.patch('/:id/validate-pickup', authorize('ADMIN','MANAGER','CAISSIER'), as
     const { completed: updated, sale } = await db.transaction(async (tx) => {
       // Décrémenter le stock maintenant, en suivant le stock courant de chaque produit d'une ligne à l'autre
       const stockNow = {}
+      // Purchase cost of each line, from the batches it takes out (frozen on the sale below)
+      const costs    = []
+      const unitsMap = await unitsByProduct(tx, order.details.map(d => d.product.id))
       for (const d of order.details) {
         const previous = stockNow[d.product.id] ?? d.product.stock
         const ns = stockNow[d.product.id] = Math.max(0, previous - d.base_quantity)
@@ -144,6 +148,7 @@ router.patch('/:id/validate-pickup', authorize('ADMIN','MANAGER','CAISSIER'), as
           .where(eq(products.id, d.product.id))
         // Same FEFO batch exit as a counter sale
         const allocations = await consumeBatches(tx, { pharmacyId, productId: d.product.id, quantity: d.base_quantity }, req)
+        costs.push(exitCost(d.base_quantity, allocations, productUnitCost(d.product, unitsMap[d.product.id])))
         await tx.insert(stockMovements).values(movementParts(d.base_quantity, allocations, previous).map(part => ({
           productId:     d.product.id,
           pharmacyId,
@@ -171,7 +176,7 @@ router.patch('/:id/validate-pickup', authorize('ADMIN','MANAGER','CAISSIER'), as
         .returning()
 
       // Enregistrer le retrait comme vente (historique des ventes + CA)
-      const sale = await createSaleFromOrder(tx, order, { userId, payment_method, sale_date: completed.validated_at })
+      const sale = await createSaleFromOrder(tx, order, { userId, payment_method, sale_date: completed.validated_at, costs })
 
       // Notification
       await tx.insert(notifications).values({

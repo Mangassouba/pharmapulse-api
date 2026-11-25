@@ -9,7 +9,7 @@ import { eq, and, like } from 'drizzle-orm'
 import db, { pool } from '../config/database.js'
 import {
   pharmacy, users, category, products, productUnits, batches, stockMovements,
-  sales, receptions, orders, orderDetails, notifications,
+  sales, saleDetails, receptions, orders, orderDetails, notifications,
 } from './schema.js'
 import { normalizeUnits, unitSalePrice } from '../services/productUnit.service.js'
 import { createSale } from '../services/sale.service.js'
@@ -30,18 +30,19 @@ const req = { t: (key, p) => (p ? `${key} ${JSON.stringify(p)}` : key), ip: '127
 // ── Produits ─────────────────────────────────────────────────────────────────────────────────
 // units : du plus grand au plus petit, base_quantity = unités de base contenues ; main = unité du prix de vente.
 // sellable: false = non vendue au détail ; price = prix fixé de l'unité (sinon calculé depuis l'unité principale).
-// batches : [quantité dans l'unité principale, jours avant expiration (négatif = déjà expiré)].
-// stock = total des lots, sauf stockBase (en unités de base, part non suivie par lot).
+// batches : [quantité dans l'unité principale, jours avant expiration (négatif = déjà expiré), prix d'achat de
+// l'unité principale (défaut : buy)] ; le lot garde son coût par unité de base (unit_cost), d'où le bénéfice des ventes.
+// stock = total des lots, sauf stockBase (en unités de base, part non suivie par lot : coûtée au prix d'achat du produit).
 const CATALOG = [
   { key: 'para', bc: '6299000000001', name: 'Paracétamol 1g comprimés', cat: 'Analgésique', sale: 30, buy: 18, threshold: 3,
     units: [{ unit: 'BOX', base_quantity: 16, main: true }, { unit: 'BLISTER', base_quantity: 8, price: 16 }, { unit: 'TABLET', base_quantity: 1 }],
-    batches: [[4, 25], [8, 400]] }, // lot qui expire dans 25 jours
+    batches: [[4, 25, 16], [8, 400]] }, // lot qui expire dans 25 jours, acheté moins cher (16) que le suivant (18)
   { key: 'amox', bc: '6299000000002', name: 'Amoxicilline 500mg gélules', cat: 'Antibiotique', sale: 150, buy: 90, threshold: 4,
     units: [{ unit: 'BOX', base_quantity: 30, main: true }, { unit: 'BLISTER', base_quantity: 10, price: 55 }, { unit: 'CAPSULE', base_quantity: 1, sellable: false }],
     batches: [[6, 300]] },
   { key: 'ibu', bc: '6299000000003', name: 'Ibuprofène 400mg comprimés', cat: 'Anti-inflammatoire', sale: 45, buy: 25, threshold: 3,
     units: [{ unit: 'BOX', base_quantity: 30, main: true }, { unit: 'BLISTER', base_quantity: 10 }, { unit: 'TABLET', base_quantity: 1 }],
-    batches: [[1, 60], [8, 500]] }, // le 1er lot sera épuisé par une vente
+    batches: [[1, 60, 22], [8, 500]] }, // le 1er lot (acheté 22) sera épuisé par une vente : coût sur 2 lots
   { key: 'doli', bc: '6299000000004', name: 'Doliprane 500mg', cat: 'Analgésique', sale: 35, buy: 20, threshold: 5,
     units: [{ unit: 'CARTON', base_quantity: 160, sellable: false }, { unit: 'BOX', base_quantity: 16, main: true }, { unit: 'TABLET', base_quantity: 1 }],
     batches: [[6, 365]] },
@@ -85,10 +86,11 @@ async function seedProduct(ph, userId, cats, p) {
     }).returning()
 
     const rows = await tx.insert(productUnits).values(units.map(u => ({ ...u, productId: created.id }))).returning()
-    for (const [i, [qty, days]] of p.batches.entries()) {
+    for (const [i, [qty, days, buy = p.buy]] of p.batches.entries()) {
       await tx.insert(batches).values({
         number: `TST-${p.bc.slice(-3)}-${i + 1}`, productId: created.id, pharmacyId: ph.id,
         quantity: qty * size, initial_quantity: qty * size, expiration_date: daysAhead(days),
+        unit_cost: buy / size, // coût d'une unité de base, comme le fixe une réception
         manufacturing_date: daysAgo(200), status: 'ACTIVE', // les lots expirés sont marqués à la fin
       })
     }
@@ -114,19 +116,26 @@ function line(P, key, quantity, unit) {
 async function seedScenario(ph, staff, P) {
   const { admin, caissier, stock: stockUser } = staff
 
-  // Réception validée : 2 cartons de Doliprane (= 20 boîtes) et 5 boîtes d'Amoxicilline, chacune avec son lot
+  // Réception validée : 2 cartons de Doliprane (= 20 boîtes, achat en baisse : 18 la boîte au lieu de 20) et
+  // 5 boîtes d'Amoxicilline (achat en hausse : 100 au lieu de 90), dont le prix de vente passe de 150 à 165
   const r1 = await createReception(ph.id, stockUser, {
     supplier: 'CAMEC', invoice_number: 'TST-FA-001', items: [
       { productId: P.doli.id, unit: 'CARTON', quantity: 2, price: 180, batchNumber: 'TST-REC-1', expirationDate: iso(daysAhead(540)) },
-      { productId: P.amox.id, quantity: 5, price: 90, batchNumber: 'TST-REC-2', expirationDate: iso(daysAhead(330)) },
+      { productId: P.amox.id, quantity: 5, price: 100, new_sale_price: 165, batchNumber: 'TST-REC-2', expirationDate: iso(daysAhead(330)) },
     ],
   }, req)
   await completeReception(r1.id, ph.id, stockUser, 'COMPLETED', req)
   await db.update(receptions).set({ reception_date: daysAgo(6) }).where(eq(receptions.id, r1.id))
+  // Prix de vente et d'achat changés par la réception : les commandes ci-dessous sont faites aux prix du jour
+  for (const p of Object.values(P)) {
+    const [fresh] = await db.select({ sale_price: products.sale_price, purchase_price: products.purchase_price })
+      .from(products).where(eq(products.id, p.id))
+    Object.assign(p, fresh)
+  }
 
   // Ventes au comptoir sur la semaine : à la boîte, à la plaquette, au comprimé, au sachet, à l'ampoule
   const SALES = [
-    { days: 6, pay: 'CASH', customer: 'M. Ould Salem', items: [line(P, 'para', 1), line(P, 'para', 2, 'BLISTER'), line(P, 'sirop', 1)] },
+    { days: 6, pay: 'CASH', customer: 'M. Ould Salem', legacy: true, items: [line(P, 'para', 1), line(P, 'para', 2, 'BLISTER'), line(P, 'sirop', 1)] },
     { days: 5, pay: 'CASH', customer: 'Client comptoir', items: [line(P, 'para', 3, 'TABLET'), line(P, 'amox', 1, 'BLISTER')] },
     { days: 4, pay: 'CARD', customer: 'Mme Mint Ahmed', items: [line(P, 'ibu', 2), line(P, 'sro', 5, 'SACHET')] }, // épuise le 1er lot d'Ibuprofène
     { days: 3, pay: 'CASH', customer: 'Client comptoir', items: [line(P, 'smecta', 4, 'SACHET'), line(P, 'serum', 6, 'AMPOULE'), line(P, 'doli', 1)] },
@@ -137,6 +146,8 @@ async function seedScenario(ph, staff, P) {
   for (const s of SALES) {
     const sale = await createSale(ph.id, caissier, { items: s.items, customer: s.customer, payment_method: s.pay }, req)
     await db.update(sales).set({ sale_date: daysAgo(s.days) }).where(eq(sales.id, sale.id))
+    // La plus ancienne simule une vente d'avant l'enregistrement des coûts : bénéfice inconnu, exclu des totaux
+    if (s.legacy) await db.update(saleDetails).set({ cost: null }).where(eq(saleDetails.saleId, sale.id))
   }
 
   // Inventaire : 2 ampoules cassées, 1 tube retrouvé, Doliprane conforme (enregistré sans écart)
@@ -147,10 +158,12 @@ async function seedScenario(ph, staff, P) {
     { productId: P.doli.id,  stock: await now(P.doli.id),        notes: 'Comptage conforme' },
   ], req)
 
-  // Réception en attente (à valider dans l'app), dont une ligne en sachets ; réception annulée
+  // Réception en attente (à valider dans l'app), dont une ligne en sachets ; réception annulée.
+  // Paracétamol : achat 20 au lieu de 18, prix de vente 30 → 34 appliqué à la validation.
+  // SRO : 2 le sachet = 40 la boîte au lieu de 35, prix de vente inchangé (la marge baisse).
   await createReception(ph.id, stockUser, {
     supplier: 'Pharmagroupe Mauritanie', invoice_number: 'TST-FA-002', items: [
-      { productId: P.para.id, quantity: 10, price: 18, batchNumber: 'TST-REC-3', expirationDate: iso(daysAhead(600)) },
+      { productId: P.para.id, quantity: 10, price: 20, new_sale_price: 34, batchNumber: 'TST-REC-3', expirationDate: iso(daysAhead(600)) },
       { productId: P.sro.id, unit: 'SACHET', quantity: 40, price: 2 },
       { productId: P.azi.id, quantity: 6, price: 105, batchNumber: 'TST-REC-4', expirationDate: iso(daysAhead(400)) },
     ],
@@ -222,8 +235,8 @@ async function main() {
   console.log(`✅ ${CATALOG.length} produits avec conditionnements et lots`)
 
   await seedScenario(ph, staff, P)
-  console.log('✅ Réceptions : 1 validée (cartons), 1 en attente (dont des sachets), 1 annulée')
-  console.log('✅ 7 ventes sur 7 jours (boîte, plaquette, comprimé, sachet, ampoule)')
+  console.log('✅ Réceptions : 1 validée (cartons ; Amoxicilline vendue 165 au lieu de 150), 1 en attente (Paracétamol 30 → 34 à la validation ; sachets), 1 annulée')
+  console.log('✅ 7 ventes sur 7 jours (boîte, plaquette, comprimé, sachet, ampoule) avec leur coût par lot ; la plus ancienne sans coût (bénéfice inconnu)')
   console.log('✅ Inventaire : 1 écart négatif, 1 positif, 1 conforme')
   console.log('✅ Commandes en ligne PH-TST001 (à préparer), PH-TST002 (prête), PH-TST003 (expirée), PH-TST004 (annulée)')
   console.log('✅ 1 commande magasin à retirer (Clinique Espoir)')

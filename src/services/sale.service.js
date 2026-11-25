@@ -5,7 +5,7 @@ import { contains } from '../db/helpers.js'
 import { getPaginationParams } from '../utils/response.js'
 import { createAuditLog } from '../utils/audit.js'
 import { generateInvoiceNumber } from '../utils/invoice.js'
-import { consumeBatches, movementParts } from './batch.service.js'
+import { consumeBatches, movementParts, exitCost, productUnitCost } from './batch.service.js'
 import { unitsByProduct, lineUnit, unitSalePrice } from './productUnit.service.js'
 
 export async function createSale(pharmacyId, userId, data, req) {
@@ -87,6 +87,8 @@ export async function createSale(pharmacyId, userId, data, req) {
         price:     prices[i],
         discount:  lineDisc,
         total:     lineTotal,
+        // Cost of the batches this line really took (FEFO), frozen: later deliveries never change it
+        cost:      exitCost(baseQty[i], allocations[i], productUnitCost(productMap[item.productId], unitsMap[item.productId])),
         unit_type: units[i].unit,
         unit_name: item.unit_name || null,
         unit_quantity: item.unit_quantity || null,
@@ -166,9 +168,10 @@ export const orderInvoiceNumber = orderId => `CMD-${String(orderId).padStart(6, 
 /**
  * Enregistre en vente une commande retirée (pour l'historique et le CA).
  * Ne touche pas au stock : validate-pickup s'en charge déjà.
- * `order` doit inclure ses `details`.
+ * `order` doit inclure ses `details`. `costs` : coût d'achat de chaque ligne (même ordre que details),
+ * calculé sur les lots sortis au retrait ; absent (reprise d'anciennes commandes) = coût inconnu.
  */
-export async function createSaleFromOrder(tx, order, { userId, payment_method = 'CASH', sale_date = new Date() }) {
+export async function createSaleFromOrder(tx, order, { userId, payment_method = 'CASH', sale_date = new Date(), costs = [] }) {
   const [sale] = await tx.insert(sales).values({
     pharmacyId:     order.pharmacyId,
     userId,
@@ -184,7 +187,8 @@ export async function createSaleFromOrder(tx, order, { userId, payment_method = 
   }).returning()
 
   if (order.details.length) {
-    await tx.insert(saleDetails).values(order.details.map(d => ({
+    await tx.insert(saleDetails).values(order.details.map((d, i) => ({
+      cost:      costs[i] ?? null,
       saleId:    sale.id,
       productId: d.productId,
       quantity:  d.quantity,
@@ -226,7 +230,7 @@ export async function getSales(pharmacyId, query) {
     db.select({ total: count() }).from(sales).where(where),
   ])
 
-  return { sales: rows, total, page, pageSize }
+  return { sales: rows.map(s => ({ ...s, profit: saleProfit(s) })), total, page, pageSize }
 }
 
 export async function getSaleById(id, pharmacyId, req) {
@@ -243,7 +247,40 @@ export async function getSaleById(id, pharmacyId, req) {
     },
   })
   if (!sale) throw { statusCode: 404, message: req.t('sale.not_found') }
-  return sale
+  return { ...sale, profit: saleProfit(sale) }
+}
+
+/**
+ * Profit of a sale: amount cashed excluding tax (line and sale discounts already deducted) minus the purchase
+ * cost frozen on its lines (cost of the batches sold). null when a line has no known cost (sales made before
+ * costs were recorded): an incomplete cost would show a false profit.
+ */
+export function saleProfit(sale) {
+  const details = sale.details || []
+  if (!details.length || details.some(d => d.cost == null)) return null
+  const cost = details.reduce((s, d) => s + Number(d.cost), 0)
+  return Math.round((Number(sale.total_amount || 0) - Number(sale.tax || 0) - cost) * 100) / 100
+}
+
+/**
+ * Profit of the sales since a date, same rule as saleProfit, counting only sales whose every line has a cost.
+ * `unknown`: sales left out because their cost is unknown, so the screen can say the total is partial.
+ */
+function profitSince(pharmacyId, since) {
+  return db.execute(sql`
+    SELECT
+      COALESCE(SUM(s.total_amount - COALESCE(s.tax, 0) - c.cost) FILTER (WHERE c.missing = 0), 0)::float AS profit,
+      COUNT(*) FILTER (WHERE c.missing > 0)::int AS unknown
+    FROM sales s
+    JOIN (
+      SELECT "saleId", SUM(cost) AS cost, COUNT(*) FILTER (WHERE cost IS NULL) AS missing
+      FROM "saleDetails" GROUP BY "saleId"
+    ) c ON c."saleId" = s.id
+    WHERE s."pharmacyId" = ${pharmacyId} AND s."deletedAt" IS NULL AND s.sale_date >= ${since}
+  `).then(res => ({
+    profit:  Math.round(Number(res.rows[0]?.profit || 0) * 100) / 100,
+    unknown: Number(res.rows[0]?.unknown || 0),
+  }))
 }
 
 function salesSince(pharmacyId, since) {
@@ -259,7 +296,7 @@ export async function getSalesStats(pharmacyId) {
   const startOfDay   = new Date(today.getFullYear(), today.getMonth(), today.getDate())
   const startOfMonth = new Date(today.getFullYear(), today.getMonth(), 1)
 
-  const [caToday, caMonth, [{ totalSales }], last7days] = await Promise.all([
+  const [caToday, caMonth, [{ totalSales }], last7days, profitToday, profitMonth] = await Promise.all([
     salesSince(pharmacyId, startOfDay),
     salesSince(pharmacyId, startOfMonth),
     db.select({ totalSales: count() }).from(sales)
@@ -277,6 +314,8 @@ export async function getSalesStats(pharmacyId) {
       GROUP BY DATE(sale_date)
       ORDER BY date ASC
     `).then(res => res.rows.map(r => ({ ...r, date: new Date(r.date) }))),
+    profitSince(pharmacyId, startOfDay),
+    profitSince(pharmacyId, startOfMonth),
   ])
 
   return {
@@ -284,6 +323,10 @@ export async function getSalesStats(pharmacyId) {
     salesCountToday: caToday.count,
     caMonth:     parseFloat(caMonth.sum  || 0),
     salesCountMonth: caMonth.count,
+    profitToday:     profitToday.profit,
+    profitMonth:     profitMonth.profit,
+    profitMonthUnknown: profitMonth.unknown, // ventes du mois sans coût connu, exclues du bénéfice
+
     totalSales,
     last7days,
   }

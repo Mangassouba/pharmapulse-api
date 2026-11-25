@@ -1,0 +1,1 @@
+ALTER TABLE "receptionDetails" ADD COLUMN "new_sale_price" numeric(10, 2);

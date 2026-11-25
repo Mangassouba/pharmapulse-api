@@ -92,6 +92,20 @@
       "when": 1792510381140,
       "tag": "0012_drop_legacy_units",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1795480561755,
+      "tag": "0013_batch_unit_cost",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1795636328060,
+      "tag": "0014_reception_new_sale_price",
+      "breakpoints": true
     }
   ]
 }

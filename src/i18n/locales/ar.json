@@ -193,6 +193,7 @@
     "description": "الوصف",
     "barcode": "الرمز الشريطي",
     "sale_price": "سعر البيع",
+    "new_sale_price": "سعر البيع الجديد",
     "purchase_price": "سعر الشراء",
     "stock": "المخزون",
     "threshold": "حد التنبيه",

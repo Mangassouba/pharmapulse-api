@@ -8,6 +8,8 @@ export const receptionValidator = [
   body('items.*.productId').isInt({ min: 1 }).withMessage('validation.select'),
   body('items.*.quantity').isFloat({ min: 0.01 }).withMessage('validation.above_zero'),
   body('items.*.price').isFloat({ min: 0 }).withMessage('validation.min_zero'),
+  // New sale price of the product's main unit, applied when the reception is validated; absent = unchanged
+  body('items.*.new_sale_price').optional({ values: 'null' }).isFloat({ gt: 0 }).withMessage('validation.above_zero'),
   body('items.*.batchNumber').optional().trim().isLength({ max: 100 }),
   // Date left empty in the form arrives as '' → treat as absent
   body('items.*.expirationDate').optional({ values: 'falsy' }).isISO8601().withMessage('validation.invalid_date'),

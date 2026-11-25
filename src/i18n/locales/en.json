@@ -193,6 +193,7 @@
     "description": "Description",
     "barcode": "Barcode",
     "sale_price": "Sale price",
+    "new_sale_price": "New sale price",
     "purchase_price": "Purchase price",
     "stock": "Stock",
     "threshold": "Alert threshold",

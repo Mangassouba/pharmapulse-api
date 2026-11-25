@@ -271,6 +271,9 @@ export const batches = pgTable('batches', {
   status:             batchStatus('status').notNull().default('ACTIVE'),
   unit_type:          unitType('unit_type'),
   unit_quantity:      doublePrecision('unit_quantity'),
+  // Coût d'achat d'une unité de base (comprimé…) de ce lot, fixé à la réception ; null = inconnu.
+  // 6 décimales : 45 MRU la boîte de 16 = 2,8125 le comprimé, sans perte d'arrondi.
+  unit_cost:          numeric('unit_cost', { precision: 14, scale: 6 }),
   createdAt:          createdAt(),
   updatedAt:          updatedAt(),
   deletedAt:          ts('deletedAt'),
@@ -318,6 +321,8 @@ export const saleDetails = pgTable('saleDetails', {
   price:         money('price').notNull(),
   discount:      money('discount').default('0'),
   total:         money('total'),
+  // Coût d'achat de la ligne, figé à la vente : coût des lots réellement sortis (FEFO) ; null = inconnu
+  cost:          money('cost'),
   unit_type:     unitType('unit_type'),
   unit_name:     text('unit_name'),
   unit_quantity: doublePrecision('unit_quantity'),
@@ -415,6 +420,8 @@ export const receptionDetails = pgTable('receptionDetails', {
   base_quantity: doublePrecision('base_quantity').notNull(), // quantity convertie en unités de base du produit (productUnits)
   price:         money('price').notNull(),
   total:         money('total'),
+  // Nouveau prix de vente de l'unité principale, appliqué au produit à la validation ; null = inchangé
+  new_sale_price: money('new_sale_price'),
   unit_type:     unitType('unit_type'),
   unit_quantity: doublePrecision('unit_quantity'),
   createdAt:     createdAt(),

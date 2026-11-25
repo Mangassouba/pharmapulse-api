@@ -102,10 +102,11 @@ export async function checkAndUpdateExpiredBatches(pharmacyId) {
  * includeExpired (inventory losses): expired batches are used too, and first — they sort by expiry date,
  * and are usually what was thrown away. A sale never takes from an expired batch.
  * Must run inside the stock-exit transaction (rows are locked FOR UPDATE).
- * Returns [{ batchId, quantity }] in consumption order.
+ * Returns [{ batchId, quantity, unitCost }] in consumption order (unitCost: purchase cost of one base unit of
+ * that batch, null when unknown).
  */
 export async function consumeBatches(tx, { pharmacyId, productId, quantity, preferredBatchId = null, includeExpired = false }, req) {
-  const available = await tx.select({ id: batches.id, quantity: batches.quantity })
+  const available = await tx.select({ id: batches.id, quantity: batches.quantity, unit_cost: batches.unit_cost })
     .from(batches)
     .where(and(
       eq(batches.pharmacyId, pharmacyId),
@@ -132,7 +133,7 @@ export async function consumeBatches(tx, { pharmacyId, productId, quantity, pref
     await tx.update(batches)
       .set({ quantity: sql`${batches.quantity} - ${take}`, ...(take >= batch.quantity ? { status: 'DEPLETED' } : {}) })
       .where(eq(batches.id, batch.id))
-    allocations.push({ batchId: batch.id, quantity: take })
+    allocations.push({ batchId: batch.id, quantity: take, unitCost: batch.unit_cost == null ? null : Number(batch.unit_cost) })
     remaining -= take
   }
   return allocations
@@ -153,6 +154,39 @@ export async function addToBatch(tx, { pharmacyId, productId, batchId, quantity 
       status:   sql`case when ${batches.status} = 'DEPLETED' then 'ACTIVE'::"BatchStatus" else ${batches.status} end`,
     })
     .where(eq(batches.id, batch.id))
+}
+
+/**
+ * Fallback cost of one base unit of a product, for stock not tracked in a batch (or a batch without cost):
+ * products.purchase_price is per main unit (box of 16 → / 16). null when no purchase price was entered.
+ */
+export function productUnitCost(product, units) {
+  const price = Number(product?.purchase_price)
+  if (!(price > 0)) return null
+  const mainBq = units?.find(u => u.is_main)?.base_quantity ?? 1
+  return price / mainBq
+}
+
+/**
+ * Purchase cost of a stock exit of `quantity` base units, from the batches it came out of (consumeBatches):
+ * each batch at its own cost. A batch without a cost, and the part no batch covered, are costed at
+ * `fallbackUnitCost` (the product's purchase price per base unit). Rounded to the cent; null when unknown.
+ */
+export function exitCost(quantity, allocations, fallbackUnitCost = null) {
+  let cost = 0
+  let tracked = 0
+  for (const a of allocations) {
+    const unitCost = a.unitCost ?? fallbackUnitCost
+    if (unitCost == null) return null
+    cost += a.quantity * unitCost
+    tracked += a.quantity
+  }
+  const rest = quantity - tracked
+  if (rest > 0) {
+    if (fallbackUnitCost == null) return null
+    cost += rest * fallbackUnitCost
+  }
+  return Math.round(cost * 100) / 100
 }
 
 /**

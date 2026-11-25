@@ -9,4 +9,6 @@ export const batchValidator = [
   body('manufacturing_date').optional().isISO8601(),
   body('unit_type').optional(),
   body('unit_quantity').optional().isFloat({ min: 0 }),
+  // Purchase cost of one base unit (tablet…) of the batch; absent = unknown (product's purchase price used)
+  body('unit_cost').optional({ values: 'null' }).isFloat({ min: 0 }).withMessage('validation.min_zero'),
 ]
