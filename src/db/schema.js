@@ -90,6 +90,7 @@ export const pharmacy = pgTable('pharmacy', {
   duty_days:        integer('duty_days').array().notNull().default([]), // jours de garde : 0 = dimanche … 6 = samedi
   duty_start:       text('duty_start'), // début de garde 'HH:MM' — null = toute la journée
   duty_end:         text('duty_end'),   // fin de garde 'HH:MM' ; si < duty_start, la garde finit le lendemain
+  opening_hours:    jsonb('opening_hours'), // [{ day, open, close, break_start, break_end }] : day 0 = dimanche … 6 = samedi, jour absent = fermé, null = non renseigné
   logo_updated_at:  ts('logo_updated_at'), // null = pas de logo ; sert aussi de version pour le cache (?v=)
   createdAt:        createdAt(),
   updatedAt:        updatedAt(),

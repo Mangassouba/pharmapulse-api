@@ -21,7 +21,7 @@ const meQuery = {
   },
   with: {
     pharmacy: {
-      columns: { id: true, name: true, email: true, phone: true, address: true, city: true, country: true, currency: true, license_number: true, is_active: true, duty_days: true, duty_start: true, duty_end: true, latitude: true, longitude: true, logo_updated_at: true },
+      columns: { id: true, name: true, email: true, phone: true, address: true, city: true, country: true, currency: true, license_number: true, is_active: true, duty_days: true, duty_start: true, duty_end: true, opening_hours: true, latitude: true, longitude: true, logo_updated_at: true },
     },
   },
 }
@@ -332,6 +332,33 @@ export async function updateDuty(pharmacyId,{ dutyDays, dutyStart = null, dutyEn
       duty_start: pharmacyTable.duty_start,
       duty_end:   pharmacyTable.duty_end,
     })
+  if (!updated) throw { statusCode: 404, message: req.t('pharmacy.not_found') }
+
+  await createAuditLog({
+    action: 'UPDATE',
+    entity: 'pharmacy',
+    entity_id: pharmacyId,
+    new_values: values,
+    userId: req.user.id,
+    pharmacyId,
+    req,
+  })
+
+  return updated
+}
+
+export async function updateOpeningHours(pharmacyId, { hours }, req) {
+  const days = hours
+    .map(({ day, open, close, break_start, break_end }) => ({
+      day, open, close, break_start: break_start ?? null, break_end: break_end ?? null,
+    }))
+    .sort((a, b) => a.day - b.day)
+  const values = { opening_hours: days.length ? days : null }
+
+  const [updated] = await db.update(pharmacyTable)
+    .set(values)
+    .where(eq(pharmacyTable.id, pharmacyId))
+    .returning({ id: pharmacyTable.id, opening_hours: pharmacyTable.opening_hours })
   if (!updated) throw { statusCode: 404, message: req.t('pharmacy.not_found') }
 
   await createAuditLog({

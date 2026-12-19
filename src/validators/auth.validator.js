@@ -55,6 +55,33 @@ export const dutyValidator = [
   }),
 ]
 
+const toMinutes = hhmm => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m }
+
+// One entry per open day: { day, open, close, break_start, break_end }. An empty list clears the schedule.
+// close < open ends the next day; close = open means 24h. The break is optional, strictly inside the opening.
+export const openingHoursValidator = [
+  body('hours').isArray({ max: 7 }).withMessage('validation.invalid').bail().custom(hours => {
+    const days = new Set()
+    for (const h of hours) {
+      if (!Number.isInteger(h?.day) || h.day < 0 || h.day > 6 || days.has(h.day)) throw new Error('validation.invalid')
+      days.add(h.day)
+      const isTime = v => typeof v === 'string' && HHMM.test(v)
+      if (!isTime(h.open) || !isTime(h.close)) throw new Error('validation.invalid_time')
+
+      const breakStart = h.break_start ?? null
+      const breakEnd   = h.break_end ?? null
+      if (breakStart === null && breakEnd === null) continue
+      if (!isTime(breakStart) || !isTime(breakEnd)) throw new Error('validation.invalid_time')
+      const sinceOpen = v => (toMinutes(v) - toMinutes(h.open) + 1440) % 1440
+      const length    = sinceOpen(h.close) || 1440
+      if (!(sinceOpen(breakStart) > 0 && sinceOpen(breakStart) < sinceOpen(breakEnd) && sinceOpen(breakEnd) < length)) {
+        throw new Error('validation.break_outside_hours')
+      }
+    }
+    return true
+  }),
+]
+
 export const changePasswordValidator = [
   body('currentPassword').notEmpty().withMessage('validation.required'),
   body('newPassword').isLength({ min: 6 }).withMessage('validation.password_min'),

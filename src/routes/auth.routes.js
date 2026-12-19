@@ -3,7 +3,7 @@ import { body } from 'express-validator'
 import * as ctrl from '../controllers/auth.controller.js'
 import { authenticate, authorize } from '../middlewares/auth.js'
 import { validate } from '../middlewares/validate.js'
-import { registerValidator, loginValidator, changePasswordValidator, updateMeValidator, pharmacyInfoValidator, dutyValidator, locationValidator, forgotPasswordValidator, resetPasswordValidator } from '../validators/auth.validator.js'
+import { registerValidator, loginValidator, changePasswordValidator, updateMeValidator, pharmacyInfoValidator, dutyValidator, openingHoursValidator, locationValidator, forgotPasswordValidator, resetPasswordValidator } from '../validators/auth.validator.js'
 
 const router = Router()
 
@@ -84,6 +84,13 @@ router.put('/pharmacy/info', authenticate, authorize('ADMIN'), pharmacyInfoValid
  * @access Private (ADMIN)
  */
 router.put('/pharmacy/duty', authenticate, authorize('ADMIN'), dutyValidator, validate, ctrl.updateDuty)
+
+/**
+ * @route  PUT /api/auth/pharmacy/opening-hours
+ * @desc   Set the weekly opening hours: { hours: [{ day, open, close, break_start, break_end }] }, empty list to clear them
+ * @access Private (ADMIN)
+ */
+router.put('/pharmacy/opening-hours', authenticate, authorize('ADMIN'), openingHoursValidator, validate, ctrl.updateOpeningHours)
 
 /**
  * @route  PUT /api/auth/pharmacy/location

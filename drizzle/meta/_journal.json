@@ -106,6 +106,13 @@
       "when": 1795636328060,
       "tag": "0014_reception_new_sale_price",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1797717384945,
+      "tag": "0015_pharmacy_opening_hours",
+      "breakpoints": true
     }
   ]
 }
